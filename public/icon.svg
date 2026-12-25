@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="BFA Academy Icon">
+  <defs>
+    <linearGradient id="bfaBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="55%" stop-color="#1e3a8a" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="bfaGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bfaBg)" />
+  <circle cx="256" cy="256" r="190" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
+  <path d="M256 128L400 194L256 260L112 194Z" fill="#ffffff" />
+  <path d="M162 228V304C162 337 204 364 256 364C308 364 350 337 350 304V228L256 271Z" fill="rgba(255,255,255,0.9)" />
+  <rect x="372" y="206" width="14" height="96" rx="7" fill="url(#bfaGold)" />
+  <circle cx="379" cy="312" r="16" fill="url(#bfaGold)" />
+  <text x="256" y="424" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="52" font-weight="800" letter-spacing="6" fill="#ffffff">BFA</text>
+</svg>

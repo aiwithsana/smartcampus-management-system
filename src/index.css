@@ -1,0 +1,412 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1100px 520px at 94% -6%, #dbeafe 0, transparent 62%),
+      radial-gradient(920px 520px at -6% 106%, #ede9fe 0, transparent 58%),
+      #f1f5f9;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Signature SmartCampus Royal-Indigo Sidebar & Subtle Architectural Mesh */
+.bfa-sidebar-bg {
+  background: linear-gradient(190deg, #0b1224 0%, #13235e 58%, #1e40af 100%);
+}
+
+.bfa-canvas-grid {
+  background-image:
+    linear-gradient(to right, rgba(99, 102, 241, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.bfa-app-dark .bfa-canvas-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+}
+
+/* Midnight Studio Dark surface & contrast adapters */
+.bfa-app-dark {
+  color: #e2e8f0;
+}
+
+.bfa-app-dark header {
+  background-color: rgba(15, 23, 42, 0.88) !important;
+  border-color: rgba(51, 65, 85, 0.85) !important;
+}
+
+.bfa-app-dark footer {
+  background-color: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(51, 65, 85, 0.85) !important;
+  color: #94a3b8 !important;
+}
+
+/* Aurora Academic Mesh atmosphere adapters */
+[data-backdrop="aurora-mesh"] header,
+[data-backdrop="aurora-mesh"] footer {
+  background: linear-gradient(90deg, rgba(224, 242, 254, 0.92) 0%, rgba(224, 231, 255, 0.92) 52%, rgba(209, 250, 229, 0.92) 100%) !important;
+  border-color: rgba(129, 140, 248, 0.42) !important;
+}
+[data-backdrop="aurora-mesh"] main .bg-white {
+  background-color: rgba(248, 252, 255, 0.86);
+  border-color: rgba(147, 197, 253, 0.5);
+}
+[data-backdrop="aurora-mesh"] .bfa-canvas-grid {
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(129, 140, 248, 0.08) 1px, transparent 1px);
+}
+
+/* Botanical Sage Studio atmosphere adapters */
+[data-backdrop="emerald-botanical"] header,
+[data-backdrop="emerald-botanical"] footer {
+  background: linear-gradient(90deg, rgba(209, 250, 229, 0.92) 0%, rgba(204, 251, 241, 0.92) 55%, rgba(236, 253, 245, 0.92) 100%) !important;
+  border-color: rgba(52, 211, 153, 0.48) !important;
+}
+[data-backdrop="emerald-botanical"] main .bg-white {
+  background-color: rgba(243, 253, 248, 0.88);
+  border-color: rgba(110, 231, 183, 0.55);
+}
+[data-backdrop="emerald-botanical"] .bfa-canvas-grid {
+  background-image:
+    linear-gradient(to right, rgba(16, 185, 129, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 184, 166, 0.08) 1px, transparent 1px);
+}
+
+/* Warm Ivory & Parchment atmosphere adapters */
+[data-backdrop="warm-scholar"] header,
+[data-backdrop="warm-scholar"] footer {
+  background: linear-gradient(90deg, rgba(254, 243, 199, 0.92) 0%, rgba(255, 237, 213, 0.92) 55%, rgba(254, 252, 232, 0.92) 100%) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+[data-backdrop="warm-scholar"] main .bg-white {
+  background-color: rgba(255, 251, 240, 0.9);
+  border-color: rgba(252, 211, 77, 0.55);
+}
+[data-backdrop="warm-scholar"] .bfa-canvas-grid {
+  background-image:
+    linear-gradient(to right, rgba(217, 119, 6, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(234, 88, 12, 0.06) 1px, transparent 1px);
+}
+
+[data-backdrop="role-default"] footer {
+  background-color: rgba(255, 255, 255, 0.92);
+  border-color: rgba(226, 232, 240, 0.9);
+}
+
+.bfa-app-dark main .bg-white {
+  background-color: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+}
+
+.bfa-app-dark main .bg-slate-50,
+.bfa-app-dark main .bg-slate-50\/70,
+.bfa-app-dark main .bg-slate-100 {
+  background-color: rgba(30, 41, 59, 0.78);
+}
+
+.bfa-app-dark main .bg-amber-50,
+.bfa-app-dark main .bg-amber-50\/80,
+.bfa-app-dark main .bg-amber-50\/60 {
+  background-color: rgba(120, 53, 15, 0.28);
+}
+
+.bfa-app-dark main .bg-amber-100 {
+  background-color: rgba(180, 83, 9, 0.36);
+}
+
+.bfa-app-dark main .border-amber-200,
+.bfa-app-dark main .border-amber-300 {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.bfa-app-dark main .bg-rose-50 {
+  background-color: rgba(136, 19, 55, 0.38);
+}
+
+.bfa-app-dark main .border-rose-200 {
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.bfa-app-dark main .bg-indigo-50,
+.bfa-app-dark main .bg-indigo-50\/60,
+.bfa-app-dark main .bg-blue-50,
+.bfa-app-dark main .bg-blue-50\/50,
+.bfa-app-dark main .bg-blue-50\/60,
+.bfa-app-dark main .bg-blue-50\/70 {
+  background-color: rgba(30, 58, 138, 0.3);
+}
+
+.bfa-app-dark main .bg-emerald-50,
+.bfa-app-dark main .bg-emerald-50\/60,
+.bfa-app-dark main .bg-teal-50\/75 {
+  background-color: rgba(6, 78, 59, 0.32);
+}
+
+.bfa-app-dark main .border-indigo-200,
+.bfa-app-dark main .border-blue-200,
+.bfa-app-dark main .border-blue-100,
+.bfa-app-dark main .border-emerald-200,
+.bfa-app-dark main .border-teal-200 {
+  border-color: rgba(96, 165, 250, 0.32);
+}
+
+.bfa-app-dark main .border-slate-200,
+.bfa-app-dark main .border-slate-200\/90,
+.bfa-app-dark main .border-slate-100,
+.bfa-app-dark main .border-slate-300 {
+  border-color: rgba(71, 85, 105, 0.75);
+}
+
+.bfa-app-dark main .text-slate-900,
+.bfa-app-dark header .text-slate-900 {
+  color: #f8fafc;
+}
+
+.bfa-app-dark main .text-slate-800,
+.bfa-app-dark main .text-slate-700,
+.bfa-app-dark header .text-slate-800,
+.bfa-app-dark header .text-slate-700 {
+  color: #cbd5e1;
+}
+
+.bfa-app-dark main .text-slate-600,
+.bfa-app-dark main .text-slate-500,
+.bfa-app-dark header .text-slate-600,
+.bfa-app-dark header .text-slate-500,
+.bfa-app-dark footer .text-slate-600,
+.bfa-app-dark footer .text-slate-500 {
+  color: #94a3b8;
+}
+
+.bfa-app-dark header .border-slate-200,
+.bfa-app-dark footer {
+  border-color: rgba(71, 85, 105, 0.75);
+}
+
+.bfa-app-dark header button[data-testid="topbar-dashboard-btn"] {
+  background-color: rgba(30, 58, 138, 0.42);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #dbeafe;
+}
+
+.bfa-app-dark main .text-blue-700,
+.bfa-app-dark main .text-blue-600 {
+  color: #60a5fa;
+}
+
+.bfa-app-dark main .text-indigo-700,
+.bfa-app-dark main .text-indigo-950 {
+  color: #a5b4fc;
+}
+
+.bfa-app-dark main .text-emerald-700,
+.bfa-app-dark main .text-emerald-950,
+.bfa-app-dark main .text-teal-800,
+.bfa-app-dark main .text-teal-950 {
+  color: #34d399;
+}
+
+.bfa-app-dark main .text-amber-950,
+.bfa-app-dark main .text-amber-900,
+.bfa-app-dark main .text-amber-800,
+.bfa-app-dark main .text-amber-700 {
+  color: #fcd34d;
+}
+
+.bfa-app-dark main .text-rose-700 {
+  color: #fda4af;
+}
+
+.bfa-app-dark main input,
+.bfa-app-dark main select,
+.bfa-app-dark main textarea {
+  background-color: rgba(15, 23, 42, 0.95);
+  border-color: rgba(71, 85, 105, 0.85);
+  color: #f1f5f9;
+}
+
+.bfa-app-dark main button.bg-white,
+.bfa-app-dark header button.bg-white {
+  background-color: rgba(30, 41, 59, 0.92);
+  border-color: rgba(71, 85, 105, 0.85);
+  color: #e2e8f0;
+}
+
+/* Exempt white text inside dark gradient hero banners & colored solid buttons */
+.bfa-app-dark main .text-white {
+  color: #ffffff;
+}
+.bfa-app-dark main button.bg-white.text-slate-900 {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+@keyframes bfaPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bfaBioSweep {
+  0% {
+    transform: translateY(-28px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(28px);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-28px);
+    opacity: 0.25;
+  }
+}
+
+@keyframes bfaBioRing {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+.bfa-drag-region {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.bfa-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.bfa-view-enter {
+  animation: bfaPanelEnter 0.12s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bfa-stagger-1 {
+  animation: bfaPanelEnter 0.14s cubic-bezier(0.22, 1, 0.36, 1) 18ms both;
+}
+
+.bfa-stagger-2 {
+  animation: bfaPanelEnter 0.16s cubic-bezier(0.22, 1, 0.36, 1) 32ms both;
+}
+
+.bfa-ring-progress {
+  transition: stroke-dasharray 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bfa-card-lift {
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.bfa-card-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -8px rgba(30, 64, 175, 0.12);
+}
+
+.bfa-bio-sweep {
+  animation: bfaBioSweep 1.3s ease-in-out infinite;
+}
+
+.bfa-bio-ring {
+  animation: bfaBioRing 1.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.bfa-iso-stage {
+  perspective: 900px;
+}
+
+.bfa-iso-campus {
+  transform: rotateX(14deg) rotateY(-18deg);
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bfa-iso-stage:hover .bfa-iso-campus {
+  transform: rotateX(6deg) rotateY(-6deg) translateY(-3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bfa-view-enter,
+  .bfa-stagger-1,
+  .bfa-stagger-2,
+  .bfa-bio-sweep,
+  .bfa-bio-ring {
+    animation: none !important;
+  }
+  .bfa-ring-progress,
+  .bfa-card-lift,
+  .bfa-card-lift:hover,
+  .bfa-iso-campus,
+  .bfa-iso-stage:hover .bfa-iso-campus {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Print Rules for Fee Cards, Receipts, Reports, Swat Board DMC & Credentials */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #bfa-print-root,
+  #bfa-print-root * {
+    visibility: visible !important;
+  }
+  #bfa-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0;
+    margin: 0;
+  }
+  .fee-card-doc,
+  .dmc-print-sheet {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .fee-card-doc.apart-one {
+    page-break-after: always;
+    break-after: page;
+  }
+  .fee-card-doc.apart-two:nth-child(2n) {
+    page-break-after: always;
+    break-after: page;
+  }
+  .fee-card-doc:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

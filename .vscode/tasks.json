@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "BFA: Start Web App & Auto-Excel Server",
+      "type": "shell",
+      "command": "npm run dev",
+      "problemMatcher": []
+    },
+    {
+      "label": "BFA: Build Production Bundle (for Web & Desktop Software)",
+      "type": "shell",
+      "command": "npm run build",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "BFA: Launch Desktop Software (Electron)",
+      "type": "shell",
+      "command": "npm run build && npx electron electron/main.cjs",
+      "problemMatcher": []
+    }
+  ]
+}

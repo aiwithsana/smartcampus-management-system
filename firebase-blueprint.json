@@ -1,0 +1,685 @@
+{
+  "entities": {
+    "AdminDoc": {
+      "title": "AdminDoc",
+      "description": "Trusted global admin marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Firestore server timestamp" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account profile isolated to owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "username": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "director", "teacher", "accountant", "receptionist", "operator", "student", "class4", "bodyguard"]
+        },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "schoolId", "email", "name", "role", "active", "createdAt", "updatedAt"]
+    },
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Central school/academy workspace configuration and non-secret metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academyName": { "type": "string", "maxLength": 160 },
+        "institutionLevel": { "type": "string", "enum": ["school", "college", "university", "all"] },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classes": { "type": "array", "description": "Up to 80 class/faculty names" },
+        "feeTypes": { "type": "array", "description": "Up to 40 fee types" },
+        "feeStructureColumns": { "type": "array", "description": "Up to 30 fee columns" },
+        "feeStructures": { "type": "array", "description": "Up to 80 fee structure rows" },
+        "dmcConfig": { "type": "object" },
+        "autoSettings": { "type": "object" },
+        "securityConfigPublic": { "type": "object" },
+        "timetablePeriods": { "type": "array", "description": "Up to 30 custom timetable period/break slots" },
+        "customFieldSchemas": { "type": "object", "description": "Per-table user-defined dynamic field definitions" },
+        "customListOptions": { "type": "object", "description": "User-added options for dropdown/list fields across modules" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "academyName", "institutionLevel", "ownerUid", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "SchoolMember": {
+      "title": "SchoolMember",
+      "description": "Authorized staff or student role & class-scope assignment inside a school.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "username": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 140 },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "director", "teacher", "accountant", "receptionist", "operator", "student", "class4", "bodyguard"]
+        },
+        "assignedClasses": { "type": "array" },
+        "periods": { "type": "string", "maxLength": 400 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "linkedStaffId": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "shift": { "type": "string", "maxLength": 80 },
+        "permissions": { "type": "array" },
+        "inviteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["uid", "schoolId", "email", "name", "role", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Pre-authorized staff/student invite created by Admin before first sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "username": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 140 },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "director", "teacher", "accountant", "receptionist", "operator", "student", "class4", "bodyguard"]
+        },
+        "assignedClasses": { "type": "array" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "claimed", "revoked"] },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "email", "name", "role", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Student master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 140 },
+        "guardian": { "type": "string", "maxLength": 140 },
+        "className": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "dob": { "type": "string", "maxLength": 20 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "gender": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "address": { "type": "string", "maxLength": 300 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "rollNo", "name", "guardian", "className", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "RollLockRecord": {
+      "title": "RollLockRecord",
+      "description": "Atomic uniqueness lock preventing duplicate student roll numbers.",
+      "type": "object",
+      "properties": {
+        "rollKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["rollKey", "studentId", "schoolId", "createdAt", "createdBy"]
+    },
+    "GuardianRecord": {
+      "title": "GuardianRecord",
+      "description": "Parent or guardian contact record linked to students.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "relation": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "cnic": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "studentIds": { "type": "array" },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "name", "studentIds", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AdmissionRecord": {
+      "title": "AdmissionRecord",
+      "description": "Student enrollment and admission record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "className": { "type": "string", "maxLength": 80 },
+        "year": { "type": "string", "maxLength": 20 },
+        "fee": { "type": "number" },
+        "totalFee": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "auto": { "type": "boolean" },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "studentId", "date", "className", "year", "fee", "totalFee", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "SubjectRecord": {
+      "title": "SubjectRecord",
+      "description": "Subject syllabus metadata per class.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "className": { "type": "string", "maxLength": 80 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "maxMarks": { "type": "number" },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "name", "className", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily student attendance keyed deterministically by date and studentId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "maxLength": 40 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "studentId", "className", "date", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "FeePaymentRecord": {
+      "title": "FeePaymentRecord",
+      "description": "Student fee payment and receipt record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNo": { "type": "string", "maxLength": 64 },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 80 },
+        "totalFee": { "type": "number" },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "method": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "receiptNo", "studentId", "type", "amount", "date", "method", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "School operational expense record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "method": { "type": "string", "maxLength": 60 },
+        "vendor": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "maxLength": 40 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "title", "category", "amount", "date", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ExamRecord": {
+      "title": "ExamRecord",
+      "description": "Examination schedule and subject configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "className": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "subjects": { "type": "array" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "totalMarks": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "name", "className", "subject", "subjects", "date", "totalMarks", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ResultRecord": {
+      "title": "ResultRecord",
+      "description": "Student exam marks and grade.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "maxLength": 80 },
+        "examId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectMarks": { "type": "array" },
+        "marks": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 16 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "studentId", "className", "examId", "subjectMarks", "marks", "totalMarks", "date", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StaffRecord": {
+      "title": "StaffRecord",
+      "description": "Faculty and non-teaching staff directory record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "role": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "cnic": { "type": "string", "maxLength": 32 },
+        "joinDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "shift": { "type": "string", "maxLength": 60 },
+        "duty": { "type": "string", "maxLength": 240 },
+        "subjects": { "type": "string", "maxLength": 300 },
+        "salary": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "name", "role", "shift", "salary", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StaffAttendanceRecord": {
+      "title": "StaffAttendanceRecord",
+      "description": "Daily staff attendance record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 400 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "staffId", "date", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "TimetableRecord": {
+      "title": "TimetableRecord",
+      "description": "Class timetable period or break entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "day": { "type": "string", "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] },
+        "period": { "type": "number" },
+        "periodKey": { "type": "string", "maxLength": 64 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "className": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "entryType": { "type": "string", "maxLength": 40 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "teacherName": { "type": "string", "maxLength": 140 },
+        "start": { "type": "string", "maxLength": 24 },
+        "end": { "type": "string", "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "day", "period", "className", "subject", "teacherName", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "NoticeRecord": {
+      "title": "NoticeRecord",
+      "description": "School-wide or role-targeted notice/notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "target": { "type": "string", "maxLength": 64 },
+        "message": { "type": "string", "maxLength": 1200 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "author": { "type": "string", "maxLength": 140 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "title", "target", "message", "date", "author", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StaffTaskRecord": {
+      "title": "StaffTaskRecord",
+      "description": "Staff duty or assigned operational task.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "area": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "assignedToId", "title", "area", "dueDate", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "GateLogRecord": {
+      "title": "GateLogRecord",
+      "description": "Campus visitor entry and exit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardName": { "type": "string", "maxLength": 140 },
+        "visitorName": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "purpose": { "type": "string", "maxLength": 240 },
+        "gate": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "timeIn": { "type": "string", "maxLength": 32 },
+        "timeOut": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 40 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "guardId", "guardName", "visitorName", "purpose", "gate", "date", "timeIn", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "BiometricProfileRecord": {
+      "title": "BiometricProfileRecord",
+      "description": "Biometric enrollment metadata (template hashes only, never raw prints).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "enum": ["director", "staff", "student"] },
+        "entityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "credentialId": { "type": "string", "maxLength": 256 },
+        "templateHash": { "type": "string", "maxLength": 256 },
+        "method": { "type": "string", "enum": ["webauthn", "fingerprint-pad"] },
+        "enrolledAt": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "entityType", "entityId", "displayName", "roleLabel", "credentialId", "templateHash", "method", "enrolledAt", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "BiometricLogRecord": {
+      "title": "BiometricLogRecord",
+      "description": "Biometric check-in/out event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "enum": ["director", "staff", "student"] },
+        "entityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "time": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "enum": ["Check In", "Check Out", "Portal Login"] },
+        "method": { "type": "string", "enum": ["webauthn", "fingerprint-pad"] },
+        "status": { "type": "string", "enum": ["Verified", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "profileId", "entityType", "entityId", "displayName", "roleLabel", "date", "time", "action", "method", "status", "createdAt", "createdBy"]
+    },
+    "SalaryRecord": {
+      "title": "SalaryRecord",
+      "description": "Staff salary adjustment and payroll calculation record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 140 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "baseSalary": { "type": "number" },
+        "incrementPct": { "type": "number" },
+        "incrementAmount": { "type": "number" },
+        "newSalary": { "type": "number" },
+        "effectiveDate": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "customFields": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "schoolId", "staffName", "roleLabel", "baseSalary", "incrementPct", "incrementAmount", "newSalary", "effectiveDate", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable activity and security audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "actor": { "type": "string", "maxLength": 140 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 240 },
+        "target": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["success", "warning", "blocked"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "schoolId", "timestamp", "actor", "actorUid", "role", "action", "status", "createdAt"]
+    },
+    "SoftwareUpdateRelease": {
+      "title": "SoftwareUpdateRelease",
+      "description": "Non-PII software update release notification broadcast online by the verified Programmer owner to all connected devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "featureKey": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summary": { "type": "string", "maxLength": 600 },
+        "details": { "type": "array", "description": "Up to 25 concise changelog bullet strings" },
+        "releasedAt": { "type": "number" },
+        "sourceHash": { "type": "string", "maxLength": 128, "pattern": "^[a-fA-F0-9]+$" },
+        "active": { "type": "boolean" },
+        "publishedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "version", "date", "title", "featureKey", "summary", "details", "releasedAt", "active", "publishedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/softwareUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/SoftwareUpdateRelease" },
+      "description": "Global non-PII software update release notifications published by the verified owner admin and read by verified signed-in devices."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminDoc" },
+      "description": "Trusted global Admin marker collection."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated private user PII and active school mapping."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "Central school workspace document with settings, classes, fee structures, and DMC config."
+    },
+    "/schools/{schoolId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SchoolMember" },
+      "description": "Authoritative RBAC membership document per user in a school."
+    },
+    "/schools/{schoolId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-issued staff/student pre-authorization invites."
+    },
+    "/schools/{schoolId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Student master directory."
+    },
+    "/schools/{schoolId}/rollLocks/{rollKey}": {
+      "schema": { "$ref": "#/entities/RollLockRecord" },
+      "description": "Uniqueness lock preventing duplicate student roll numbers."
+    },
+    "/schools/{schoolId}/guardians/{guardianId}": {
+      "schema": { "$ref": "#/entities/GuardianRecord" },
+      "description": "Parent and guardian records linked to students."
+    },
+    "/schools/{schoolId}/admissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/AdmissionRecord" },
+      "description": "Student admissions and enrollments."
+    },
+    "/schools/{schoolId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/SubjectRecord" },
+      "description": "Class subjects catalog."
+    },
+    "/schools/{schoolId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Student attendance records."
+    },
+    "/schools/{schoolId}/fees/{feeId}": {
+      "schema": { "$ref": "#/entities/FeePaymentRecord" },
+      "description": "Fee payments and billing records."
+    },
+    "/schools/{schoolId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Operational expenses ledger."
+    },
+    "/schools/{schoolId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/ExamRecord" },
+      "description": "Scheduled and completed exams."
+    },
+    "/schools/{schoolId}/results/{resultId}": {
+      "schema": { "$ref": "#/entities/ResultRecord" },
+      "description": "Exam results and marks."
+    },
+    "/schools/{schoolId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffRecord" },
+      "description": "Staff and faculty profiles."
+    },
+    "/schools/{schoolId}/staffAttendance/{attId}": {
+      "schema": { "$ref": "#/entities/StaffAttendanceRecord" },
+      "description": "Staff daily attendance."
+    },
+    "/schools/{schoolId}/timetable/{entryId}": {
+      "schema": { "$ref": "#/entities/TimetableRecord" },
+      "description": "Class timetable slots and breaks."
+    },
+    "/schools/{schoolId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/NoticeRecord" },
+      "description": "School notifications and announcements."
+    },
+    "/schools/{schoolId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StaffTaskRecord" },
+      "description": "Staff operational tasks."
+    },
+    "/schools/{schoolId}/gateLogs/{logId}": {
+      "schema": { "$ref": "#/entities/GateLogRecord" },
+      "description": "Campus visitor gate logs."
+    },
+    "/schools/{schoolId}/biometricProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/BiometricProfileRecord" },
+      "description": "Biometric enrollment metadata."
+    },
+    "/schools/{schoolId}/biometricLogs/{logId}": {
+      "schema": { "$ref": "#/entities/BiometricLogRecord" },
+      "description": "Biometric scan logs."
+    },
+    "/schools/{schoolId}/salaryRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/SalaryRecord" },
+      "description": "Staff salary adjustment records."
+    },
+    "/schools/{schoolId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Activity and security audit trail."
+    }
+  }
+}

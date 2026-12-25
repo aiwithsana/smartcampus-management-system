@@ -1,0 +1,39 @@
+appId: com.bfa.academy.suite
+productName: SmartCampus
+copyright: Copyright © 2026 SmartCampus
+asar: true
+npmRebuild: false
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "${productName}-Setup-${version}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  deleteAppDataOnUninstall: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: SmartCampus Management System
+  uninstallDisplayName: SmartCampus Management System
+  runAfterFinish: true
+mac:
+  target:
+    - dmg
+  category: public.app-category.education
+  artifactName: "${productName}-${version}.${ext}"
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Education
+  artifactName: "${productName}-${version}.${ext}"

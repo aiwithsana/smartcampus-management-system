@@ -1,0 +1,6 @@
+{
+  "name": "SmartCampus Management System",
+  "description": "Role-secured offline-ready school management system with student photos, printable fee cards, dynamic fee structure columns, attendance, exams, results, and date-level analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

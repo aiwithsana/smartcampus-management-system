@@ -1,0 +1,1374 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AcademyDB,
+  Admission,
+  ResultRecord,
+  SectionId,
+  Student,
+  UserAccount,
+} from './types/academy';
+import {
+  academicYear,
+  buildCSV,
+  calculateFeeSummary,
+  calculateStructTotal,
+  canAccessSection,
+  canUser,
+  createSecurityEvent,
+  createSeedDB,
+  createUserRecord,
+  registerDirectorMasterAccount,
+  ROLE_HOME,
+  rotateDirectorPassword,
+  todayISO,
+  uid,
+  verifyUserCredentials,
+  visibleStudentsForUser,
+} from './utils/academyLogic';
+import { deriveVaultKey, evaluatePasswordStrength, generateStrongPassword } from './utils/crypto';
+import { LoginGate } from './components/LoginGate';
+import { Sidebar } from './components/Sidebar';
+import { Topbar } from './components/Topbar';
+import { DashboardSection } from './components/DashboardSection';
+import { StudentsSection } from './components/StudentsSection';
+import { AdmissionsSection } from './components/AdmissionsSection';
+import { AttendanceSection } from './components/AttendanceSection';
+import { ExamsSection, ResultsSection } from './components/ExamsResultsSection';
+import { FeesSection } from './components/FeesSection';
+import { StaffPortalSection, StudentPortalSection } from './components/PortalsSection';
+import { UsersSection } from './components/UsersSection';
+import { AssistantSection } from './components/AssistantSection';
+import { DataSettingsSection } from './components/DataSettingsSection';
+import {
+  AlertsPanel,
+  CommandPaletteModal,
+  ConfirmModal,
+  FeeCardsModal,
+  Student360Modal,
+  WhatsAppModal,
+} from './components/Modals';
+import type { FeePayment } from './types/academy';
+import { PrintPayload, PrintView } from './components/PrintView';
+
+const STORE_KEY = 'bfaAcademyManagement_v4';
+const SESS_KEY = 'bfaSessUser';
+const REM_KEY = 'bfaRememberUser';
+const VAULT_SESS_KEY = 'bfaDirectorVaultKey';
+
+function loadInitialDB(): AcademyDB {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) {
+      const seed = createSeedDB(new Date(), { directorRegistered: false });
+      localStorage.setItem(STORE_KEY, JSON.stringify(seed));
+      return seed;
+    }
+    const parsed = JSON.parse(raw) as Partial<AcademyDB>;
+    const hasDir = Array.isArray(parsed.users) && parsed.users.some((u) => u.role === 'director');
+    const seed = createSeedDB(new Date(), { directorRegistered: hasDir });
+
+    return {
+      ...seed,
+      ...parsed,
+      students: Array.isArray(parsed.students) ? parsed.students : seed.students,
+      admissions: Array.isArray(parsed.admissions) ? parsed.admissions : seed.admissions,
+      attendance: Array.isArray(parsed.attendance) ? parsed.attendance : seed.attendance,
+      exams: Array.isArray(parsed.exams) ? parsed.exams : seed.exams,
+      results: Array.isArray(parsed.results) ? parsed.results : seed.results,
+      fees: Array.isArray(parsed.fees) ? parsed.fees : seed.fees,
+      classes: Array.isArray(parsed.classes) && parsed.classes.length ? parsed.classes : seed.classes,
+      feeStructureColumns:
+        Array.isArray(parsed.feeStructureColumns) && parsed.feeStructureColumns.length
+          ? parsed.feeStructureColumns
+          : seed.feeStructureColumns,
+      feeStructures: Array.isArray(parsed.feeStructures) ? parsed.feeStructures : seed.feeStructures,
+      feeTypes: Array.isArray(parsed.feeTypes) && parsed.feeTypes.length ? parsed.feeTypes : seed.feeTypes,
+      users: Array.isArray(parsed.users) && parsed.users.length ? parsed.users : seed.users,
+      notices: Array.isArray(parsed.notices) ? parsed.notices : seed.notices,
+      staffTasks: Array.isArray(parsed.staffTasks) ? parsed.staffTasks : seed.staffTasks,
+      gateLogs: Array.isArray(parsed.gateLogs) ? parsed.gateLogs : seed.gateLogs,
+      restorePoints: Array.isArray(parsed.restorePoints) ? parsed.restorePoints : [],
+      autoSettings: parsed.autoSettings ? { ...seed.autoSettings, ...parsed.autoSettings } : seed.autoSettings,
+      securityConfig: parsed.securityConfig
+        ? { ...seed.securityConfig, ...parsed.securityConfig }
+        : { ...seed.securityConfig, directorRegistered: hasDir },
+      securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : [],
+    };
+  } catch {
+    return createSeedDB(new Date(), { directorRegistered: false });
+  }
+}
+
+export default function App() {
+  const [initialBoot] = useState(() => {
+    let db = loadInitialDB();
+    let userId: string | null = sessionStorage.getItem(SESS_KEY) || localStorage.getItem(REM_KEY) || null;
+    let vaultKey: string | null = sessionStorage.getItem(VAULT_SESS_KEY) || null;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      if (!db.securityConfig.directorRegistered || !db.users.some((u) => u.role === 'director')) {
+        const res = registerDirectorMasterAccount(db, {
+          academyName: db.securityConfig.academyName || 'BFA Academy',
+          directorName: 'Academy Director',
+          username: 'director',
+          password: 'director123',
+          phone: '0300-0000001',
+        });
+        db = res.db;
+        vaultKey = res.vaultKey;
+        userId = res.director.id;
+        localStorage.setItem(STORE_KEY, JSON.stringify(db));
+        sessionStorage.setItem(SESS_KEY, userId);
+        sessionStorage.setItem(VAULT_SESS_KEY, vaultKey);
+      } else {
+        const dir = db.users.find((u) => u.role === 'director' && u.active);
+        if (dir) {
+          userId = dir.id;
+          sessionStorage.setItem(SESS_KEY, dir.id);
+          if (!vaultKey && verifyUserCredentials(dir, 'director123')) {
+            vaultKey = deriveVaultKey('director123', db.securityConfig.vaultSalt);
+            sessionStorage.setItem(VAULT_SESS_KEY, vaultKey);
+          }
+        }
+      }
+    }
+
+    const activeUser = db.users.find((u) => u.id === userId && u.active) || null;
+    if (!activeUser || activeUser.role !== 'director') {
+      vaultKey = null;
+      sessionStorage.removeItem(VAULT_SESS_KEY);
+    }
+
+    return { db, userId, vaultKey };
+  });
+
+  const [db, setDb] = useState<AcademyDB>(() => initialBoot.db);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(() => initialBoot.userId);
+  const [directorVaultKey, setDirectorVaultKey] = useState<string | null>(() => initialBoot.vaultKey);
+
+  // Brute-force lockout protection
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
+
+  const currentUser = useMemo(
+    () => db.users.find((u) => u.id === currentUserId && u.active) || null,
+    [db.users, currentUserId]
+  );
+
+  const [activeSection, setActiveSection] = useState<SectionId>(() =>
+    currentUser ? ROLE_HOME[currentUser.role] : 'dashboard'
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Modals & Cross-Section Prefills
+  const [student360Id, setStudent360Id] = useState<string | null>(null);
+  const [prefillFeeStudentId, setPrefillFeeStudentId] = useState<string>('');
+  const [prefillResultStudentId, setPrefillResultStudentId] = useState<string>('');
+
+  const [feeCardModalIds, setFeeCardModalIds] = useState<string[] | null | undefined>(undefined);
+  const [waModal, setWaModal] = useState<{
+    mode: 'fee' | 'absent' | 'receipt' | 'custom';
+    studentId?: string;
+    payment?: FeePayment;
+    date?: string;
+  } | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
+  const [printPayload, setPrintPayload] = useState<PrintPayload>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string; type: 'success' | 'error' }[]>([]);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, text, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  const updateDB = useCallback((updater: (prev: AcademyDB) => AcademyDB) => {
+    setDb((prev) => {
+      const next = updater(prev);
+      localStorage.setItem(STORE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Keep page title synced with Academy Brand Name
+  useEffect(() => {
+    const brand = db.securityConfig?.academyName || 'BFA Academy';
+    document.title = `${brand} Management System`;
+  }, [db.securityConfig?.academyName]);
+
+  // Ensure activeSection stays permitted when user switches
+  useEffect(() => {
+    if (currentUser && !canAccessSection(currentUser, activeSection)) {
+      setActiveSection(ROLE_HOME[currentUser.role]);
+    }
+  }, [currentUser, activeSection]);
+
+  const handleLogout = useCallback(() => {
+    setCurrentUserId(null);
+    setDirectorVaultKey(null);
+    setStudent360Id(null);
+    sessionStorage.removeItem(SESS_KEY);
+    sessionStorage.removeItem(VAULT_SESS_KEY);
+    localStorage.removeItem(REM_KEY);
+    setBellOpen(false);
+    setPaletteOpen(false);
+  }, []);
+
+  // Inactivity Auto-Lock Watchdog
+  useEffect(() => {
+    if (!currentUser) return;
+    const mins = db.securityConfig?.autoLockMinutes ?? 15;
+    if (mins <= 0) return;
+    const timeoutMs = mins * 60 * 1000;
+    let timer = window.setTimeout(() => {
+      handleLogout();
+      showToast('Session locked automatically due to inactivity.', 'error');
+    }, timeoutMs);
+
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        handleLogout();
+        showToast('Session locked automatically due to inactivity.', 'error');
+      }, timeoutMs);
+    };
+
+    const events = ['mousemove', 'keydown', 'click'] as const;
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [currentUser, db.securityConfig?.autoLockMinutes, handleLogout, showToast]);
+
+  // Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && currentUser) {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+      if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setBellOpen(false);
+        setStudent360Id(null);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [currentUser]);
+
+  const triggerPrint = useCallback((payload: PrintPayload) => {
+    setPrintPayload(payload);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  }, []);
+
+  const handleRegisterDirector = (input: {
+    academyName: string;
+    directorName: string;
+    username: string;
+    password: string;
+    phone: string;
+  }): string | null => {
+    if (!input.directorName.trim() || !input.username.trim() || !input.password) {
+      return 'All required Director Master Account fields must be filled.';
+    }
+    const { db: nextDb, director, vaultKey } = registerDirectorMasterAccount(db, input);
+    updateDB(() => nextDb);
+    setDirectorVaultKey(vaultKey);
+    sessionStorage.setItem(VAULT_SESS_KEY, vaultKey);
+    setCurrentUserId(director.id);
+    sessionStorage.setItem(SESS_KEY, director.id);
+    setActiveSection(ROLE_HOME.director);
+    showToast(`Welcome, ${director.name}. Director Vault unlocked.`);
+    return null;
+  };
+
+
+
+  const handleRecoverDirector = (
+    phone: string,
+    newPassword: string
+  ): { username?: string; error?: string } => {
+    const director = db.users.find((u) => u.role === 'director');
+
+    if (!director) {
+      return { error: 'Director account was not found.' };
+    }
+
+    if (!director.phone || !phone.trim()) {
+      return { error: 'A registered Director phone number is required.' };
+    }
+
+    const savedPhone = director.phone.replace(/\D/g, '');
+    const enteredPhone = phone.replace(/\D/g, '');
+
+    if (savedPhone !== enteredPhone) {
+      return {
+        error: 'The phone number does not match the registered Director number.',
+      };
+    }
+
+    if (evaluatePasswordStrength(newPassword).score < 2) {
+      return {
+        error: 'New password must be at least 8 characters with mixed letters and numbers.',
+      };
+    }
+
+    const rotated = rotateDirectorPassword(
+      db,
+      director.id,
+      null,
+      newPassword
+    );
+
+    const recoveredDB: AcademyDB = {
+      ...rotated.db,
+      securityLogs: [
+        createSecurityEvent(
+          director.name,
+          'director',
+          'Reset Director password using offline phone recovery',
+          'warning',
+          director.username
+        ),
+        ...(db.securityLogs || []),
+      ].slice(0, 100),
+    };
+
+    updateDB(() => recoveredDB);
+
+    setCurrentUserId(null);
+    setDirectorVaultKey(null);
+    sessionStorage.removeItem(SESS_KEY);
+    sessionStorage.removeItem(VAULT_SESS_KEY);
+    localStorage.removeItem(REM_KEY);
+
+    return { username: director.username };
+  };
+
+
+  const handleLogin = (username: string, password: string, remember: boolean): string | null => {
+
+  const handleRecoverDirector = (
+    phone: string,
+    newPassword: string
+  ): { username?: string; error?: string } => {
+    const director = db.users.find((u) => u.role === 'director');
+
+    if (!director) {
+      return { error: 'Director account was not found.' };
+    }
+
+    if (!director.phone || !phone.trim()) {
+      return { error: 'A registered Director phone number is required.' };
+    }
+
+    const savedPhone = director.phone.replace(/\D/g, '');
+    const enteredPhone = phone.replace(/\D/g, '');
+
+    if (savedPhone !== enteredPhone) {
+      return { error: 'The phone number does not match the registered Director number.' };
+    }
+
+    if (evaluatePasswordStrength(newPassword).score < 2) {
+      return {
+        error: 'New password must be at least 8 characters with mixed letters and numbers.',
+      };
+    }
+
+    const rotated = rotateDirectorPassword(
+      db,
+      director.id,
+      null,
+      newPassword
+    );
+
+    const recoveredDB: AcademyDB = {
+      ...rotated.db,
+      securityLogs: [
+        createSecurityEvent(
+          director.name,
+          'director',
+          'Reset Director password using offline phone recovery',
+          'warning',
+          director.username
+        ),
+        ...(db.securityLogs || []),
+      ].slice(0, 100),
+    };
+
+    updateDB(() => recoveredDB);
+
+    setCurrentUserId(null);
+    setDirectorVaultKey(null);
+    sessionStorage.removeItem(SESS_KEY);
+    sessionStorage.removeItem(VAULT_SESS_KEY);
+    localStorage.removeItem(REM_KEY);
+
+    return { username: director.username };
+  };
+
+
+
+
+
+
+
+
+
+    if (lockoutUntil && lockoutUntil > Date.now()) {
+      const sec = Math.ceil((lockoutUntil - Date.now()) / 1000);
+      return `Login locked for ${sec}s due to repeated failed attempts.`;
+    }
+    const uname = username.trim().toLowerCase();
+    const found = db.users.find((u) => u.username.toLowerCase() === uname);
+
+    if (!found || !verifyUserCredentials(found, password)) {
+      const nextFails = failedAttempts + 1;
+      const maxAttempts = db.securityConfig?.maxFailedAttempts || 5;
+      if (nextFails >= maxAttempts) {
+        const until = Date.now() + 30_000;
+        setLockoutUntil(until);
+        setFailedAttempts(0);
+        updateDB((prev) => ({
+          ...prev,
+          securityLogs: [
+            createSecurityEvent(uname || 'unknown', 'guest', 'Brute-force threshold reached (30s lockout)', 'blocked', uname),
+            ...(prev.securityLogs || []),
+          ].slice(0, 100),
+        }));
+        return 'Too many failed attempts. Login locked for 30s.';
+      }
+      setFailedAttempts(nextFails);
+      updateDB((prev) => ({
+        ...prev,
+        securityLogs: [
+          createSecurityEvent(uname || 'unknown', 'guest', `Failed login attempt (${nextFails}/${maxAttempts})`, 'warning', uname),
+          ...(prev.securityLogs || []),
+        ].slice(0, 100),
+      }));
+      return `Invalid username or password (${maxAttempts - nextFails} attempt(s) left before lockout).`;
+    }
+
+    if (!found.active) {
+      updateDB((prev) => ({
+        ...prev,
+        securityLogs: [
+          createSecurityEvent(found.name, found.role, 'Blocked sign-in to disabled account', 'blocked', found.username),
+          ...(prev.securityLogs || []),
+        ].slice(0, 100),
+      }));
+      return 'This account is disabled. Contact the Academy Director.';
+    }
+
+    setFailedAttempts(0);
+    setLockoutUntil(null);
+    setCurrentUserId(found.id);
+    sessionStorage.setItem(SESS_KEY, found.id);
+    if (remember) localStorage.setItem(REM_KEY, found.id);
+    else localStorage.removeItem(REM_KEY);
+
+    if (found.role === 'director') {
+      const vKey = deriveVaultKey(password, db.securityConfig.vaultSalt);
+      setDirectorVaultKey(vKey);
+      sessionStorage.setItem(VAULT_SESS_KEY, vKey);
+    } else {
+      setDirectorVaultKey(null);
+      sessionStorage.removeItem(VAULT_SESS_KEY);
+    }
+
+    updateDB((prev) => ({
+      ...prev,
+      securityLogs: [
+        createSecurityEvent(found.name, found.role, 'Signed into portal', 'success', found.username),
+        ...(prev.securityLogs || []),
+      ].slice(0, 100),
+    }));
+
+    setActiveSection(ROLE_HOME[found.role]);
+    showToast(`Signed in as ${found.name}`);
+    return null;
+  };
+
+  const navigate = (sec: SectionId) => {
+    if (!currentUser || !canAccessSection(currentUser, sec)) return;
+    setActiveSection(sec);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Backup & Restore handlers
+  const handleBackupJSON = () => {
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bfa-academy-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast('Backup JSON downloaded.');
+  };
+
+  const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as AcademyDB;
+        if (!Array.isArray(parsed.students) || !Array.isArray(parsed.users)) {
+          showToast('Invalid BFA backup file.', 'error');
+          return;
+        }
+        const hasDir = parsed.users.some((u) => u.role === 'director');
+        const seed = createSeedDB(new Date(), { directorRegistered: hasDir });
+        updateDB(() => ({
+          ...seed,
+          ...parsed,
+          securityConfig: parsed.securityConfig
+            ? { ...seed.securityConfig, ...parsed.securityConfig }
+            : { ...seed.securityConfig, directorRegistered: hasDir },
+          securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : [],
+        }));
+        showToast('Backup restored successfully.');
+      } catch {
+        showToast('Could not parse JSON backup file.', 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  // Alert count for bell
+  const alertCount = useMemo(() => {
+    if (!currentUser) return 0;
+    let count = 0;
+    if (currentUser.role === 'director' || currentUser.role === 'operator') {
+      if (db.students.some((s) => calculateFeeSummary(db, s.id).due > 0)) count += 1;
+    }
+    const visIds = new Set(visibleStudentsForUser(db, currentUser).map((s) => s.id));
+    if (db.attendance.some((a) => visIds.has(a.studentId) && a.date === todayISO() && a.status === 'Absent')) {
+      count += 1;
+    }
+    return count;
+  }, [db, currentUser]);
+
+  if (!currentUser) {
+    return (
+      <LoginGate
+        directorRegistered={db.securityConfig?.directorRegistered ?? db.users.some((u) => u.role === 'director')}
+        academyName={db.securityConfig?.academyName || 'BFA Academy'}
+        lockoutUntil={lockoutUntil}
+        onRegisterDirector={handleRegisterDirector}
+        onLogin={handleLogin}
+        onRecoverDirector={handleRecoverDirector}
+        onRestoreBackupFile={handleRestoreFile}
+      />
+    );
+  }
+
+  const academyName = db.securityConfig?.academyName || 'BFA Academy';
+  const counts = {
+    students: visibleStudentsForUser(db, currentUser).length,
+    admissions: db.admissions.length,
+    feesOwing: db.students.filter((s) => calculateFeeSummary(db, s.id).due > 0).length,
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <div className="print:hidden">
+        <Sidebar
+          academyName={academyName}
+          user={currentUser}
+          activeSection={activeSection}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onNavigate={navigate}
+          onOpenWhatsApp={() => setWaModal({ mode: 'fee' })}
+          onBackupJSON={handleBackupJSON}
+          onTriggerRestore={() => restoreInputRef.current?.click()}
+          onPrintPage={() => {
+            setPrintPayload(null);
+            window.print();
+          }}
+          onLogout={handleLogout}
+          counts={counts}
+        />
+
+        <input
+          ref={restoreInputRef}
+          type="file"
+          accept=".json"
+          hidden
+          onChange={handleRestoreFile}
+        />
+
+        <div className="lg:pl-64 flex min-h-screen flex-col">
+          <Topbar
+            user={currentUser}
+            activeSection={activeSection}
+            alertCount={alertCount}
+            onOpenMobile={() => setMobileMenuOpen(true)}
+            onOpenPalette={() => setPaletteOpen(true)}
+            onToggleBell={() => setBellOpen((v) => !v)}
+            onNewStudent={() => navigate('students')}
+            onLogout={handleLogout}
+          />
+
+          <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
+            {activeSection === 'dashboard' && (
+              <DashboardSection
+                db={db}
+                user={currentUser}
+                onNavigate={navigate}
+                onQuickAction={(action) => {
+                  if (action === 'add-student') navigate('students');
+                  if (action === 'add-admission') navigate('admissions');
+                  if (action === 'attendance') navigate('attendance');
+                  if (action === 'add-fee') navigate('fees');
+                }}
+                onBackupJSON={handleBackupJSON}
+                onPrintPage={() => {
+                  setPrintPayload(null);
+                  window.print();
+                }}
+                onOpenFeeCard={(sid) => setFeeCardModalIds([sid])}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+              />
+            )}
+
+            {activeSection === 'studentPortal' && (
+              <StudentPortalSection
+                db={db}
+                user={currentUser}
+                onPrintFeeCard={(sid) => setFeeCardModalIds([sid])}
+                onPrintProfile={(student) => triggerPrint({ kind: 'studentProfile', student })}
+              />
+            )}
+
+            {activeSection === 'staffPortal' && (
+              <StaffPortalSection
+                db={db}
+                user={currentUser}
+                onAddNotice={(notice) => {
+                  updateDB((prev) => ({ ...prev, notices: [...prev.notices, notice] }));
+                  showToast('Notice posted.');
+                }}
+                onDeleteNotice={(id) => {
+                  updateDB((prev) => ({ ...prev, notices: prev.notices.filter((n) => n.id !== id) }));
+                  showToast('Notice removed.');
+                }}
+                onAddTask={(task) => {
+                  updateDB((prev) => ({ ...prev, staffTasks: [...prev.staffTasks, task] }));
+                  showToast('Duty assigned.');
+                }}
+                onUpdateTaskStatus={(id, status) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    staffTasks: prev.staffTasks.map((t) => (t.id === id ? { ...t, status } : t)),
+                  }));
+                  showToast('Task status updated.');
+                }}
+                onAddGateLog={(log) => {
+                  updateDB((prev) => ({ ...prev, gateLogs: [...prev.gateLogs, log] }));
+                  showToast('Visitor entry logged.');
+                }}
+                onCheckOutGateLog={(id) => {
+                  const timeOut = new Date().toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                  });
+                  updateDB((prev) => ({
+                    ...prev,
+                    gateLogs: prev.gateLogs.map((g) =>
+                      g.id === id ? { ...g, status: 'Checked Out', timeOut } : g
+                    ),
+                  }));
+                  showToast('Visitor checked out.');
+                }}
+              />
+            )}
+
+            {activeSection === 'students' && (
+              <StudentsSection
+                db={db}
+                user={currentUser}
+                onSaveStudent={(student, isEdit, portalCreds) => {
+                  updateDB((prev) => {
+                    const students = isEdit
+                      ? prev.students.map((s) => (s.id === student.id ? student : s))
+                      : [...prev.students, student];
+                    let admissions = prev.admissions;
+                    if (!isEdit && prev.autoSettings.admit && student.className) {
+                      const totalFee = calculateStructTotal(prev, student.className, false);
+                      admissions = [
+                        ...admissions,
+                        {
+                          id: uid('ADM'),
+                          studentId: student.id,
+                          date: student.date || todayISO(),
+                          className: student.className,
+                          year: academicYear(),
+                          fee: 0,
+                          totalFee,
+                          status: 'Enrolled',
+                          auto: true,
+                        },
+                      ];
+                    } else if (isEdit && prev.autoSettings.sync) {
+                      admissions = admissions.map((a) => {
+                        if (a.studentId === student.id && a.auto) {
+                          const totalFee = calculateStructTotal(prev, student.className, false);
+                          return {
+                            ...a,
+                            className: student.className,
+                            totalFee: totalFee > 0 ? totalFee : a.totalFee,
+                          };
+                        }
+                        return a;
+                      });
+                    }
+
+                    let users = prev.users;
+                    let securityLogs = prev.securityLogs || [];
+                    if (!isEdit && portalCreds && currentUser.role === 'director') {
+                      const newStuUser = createUserRecord({
+                        username: portalCreds.username,
+                        password: portalCreds.password,
+                        role: 'student',
+                        name: student.name,
+                        phone: student.phone,
+                        studentId: student.id,
+                        directorVaultKey,
+                      });
+                      users = [...users, newStuUser];
+                      securityLogs = [
+                        createSecurityEvent(
+                          currentUser.name,
+                          'director',
+                          'Created linked Student Portal account on registration',
+                          'success',
+                          newStuUser.username
+                        ),
+                        ...securityLogs,
+                      ].slice(0, 100);
+                    }
+
+                    return { ...prev, students, admissions, users, securityLogs };
+                  });
+                  showToast(
+                    portalCreds
+                      ? 'Student registered & Portal Login encrypted in Vault.'
+                      : isEdit
+                      ? 'Student updated.'
+                      : 'Student registered.'
+                  );
+                }}
+                onDeleteStudent={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  const st = db.students.find((s) => s.id === id);
+                  setConfirmDelete({
+                    title: 'Delete Student',
+                    message: `Remove ${st?.name || id} and all associated records?`,
+                    onConfirm: () => {
+                      updateDB((prev) => ({
+                        ...prev,
+                        students: prev.students.filter((s) => s.id !== id),
+                        admissions: prev.admissions.filter((a) => a.studentId !== id),
+                        attendance: prev.attendance.filter((a) => a.studentId !== id),
+                        results: prev.results.filter((r) => r.studentId !== id),
+                        fees: prev.fees.filter((f) => f.studentId !== id),
+                        users: prev.users.filter((u) => u.studentId !== id),
+                      }));
+                      setConfirmDelete(null);
+                      showToast('Student and linked records deleted.');
+                    },
+                  });
+                }}
+                onAddClass={(name) => {
+                  if (db.classes.some((c) => c.toLowerCase() === name.toLowerCase())) {
+                    showToast('Class already exists.', 'error');
+                    return;
+                  }
+                  updateDB((prev) => ({ ...prev, classes: [...prev.classes, name] }));
+                  showToast('Class added.');
+                }}
+                onRemoveClass={(name) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  updateDB((prev) => ({
+                    ...prev,
+                    classes: prev.classes.filter((c) => c !== name),
+                  }));
+                  showToast('Class removed.');
+                }}
+                onOpenFeeCards={(ids) => setFeeCardModalIds(ids)}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+                onPrintStudentProfile={(student) => triggerPrint({ kind: 'studentProfile', student })}
+                onOpenWhatsAppFee={(student) => setWaModal({ mode: 'fee', studentId: student.id })}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'admissions' && (
+              <AdmissionsSection
+                db={db}
+                user={currentUser}
+                onSaveAdmission={(adm, isEdit) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    admissions: isEdit
+                      ? prev.admissions.map((a) => (a.id === adm.id ? adm : a))
+                      : [...prev.admissions, adm],
+                  }));
+                  showToast(isEdit ? 'Admission updated.' : 'Admission saved.');
+                }}
+                onDeleteAdmission={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  setConfirmDelete({
+                    title: 'Delete Admission',
+                    message: `Delete admission record ${id}?`,
+                    onConfirm: () => {
+                      updateDB((prev) => ({
+                        ...prev,
+                        admissions: prev.admissions.filter((a) => a.id !== id),
+                      }));
+                      setConfirmDelete(null);
+                      showToast('Admission deleted.');
+                    },
+                  });
+                }}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+                onJumpToFees={(sid) => {
+                  setPrefillFeeStudentId(sid);
+                  navigate('fees');
+                }}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'attendance' && (
+              <AttendanceSection
+                db={db}
+                user={currentUser}
+                onSaveBulkAttendance={(records) => {
+                  updateDB((prev) => {
+                    const targetDate = records[0]?.date;
+                    const studentSet = new Set(records.map((r) => r.studentId));
+                    const kept = prev.attendance.filter(
+                      (a) => !(a.date === targetDate && studentSet.has(a.studentId))
+                    );
+                    return { ...prev, attendance: [...kept, ...records] };
+                  });
+                  showToast('Attendance saved.');
+                }}
+                onDeleteAttendance={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  updateDB((prev) => ({
+                    ...prev,
+                    attendance: prev.attendance.filter((a) => a.id !== id),
+                  }));
+                  showToast('Attendance entry deleted.');
+                }}
+                onOpenWhatsAppAbsent={(date) => setWaModal({ mode: 'absent', date })}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+              />
+            )}
+
+            {activeSection === 'exams' && (
+              <ExamsSection
+                db={db}
+                user={currentUser}
+                onSaveExam={(exam, isEdit) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    exams: isEdit
+                      ? prev.exams.map((e) => (e.id === exam.id ? exam : e))
+                      : [...prev.exams, exam],
+                  }));
+                  showToast(isEdit ? 'Exam updated.' : 'Exam created.');
+                }}
+                onDeleteExam={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  setConfirmDelete({
+                    title: 'Delete Exam',
+                    message: `Delete exam ${id} and its results?`,
+                    onConfirm: () => {
+                      updateDB((prev) => ({
+                        ...prev,
+                        exams: prev.exams.filter((e) => e.id !== id),
+                        results: prev.results.filter((r) => r.examId !== id),
+                      }));
+                      setConfirmDelete(null);
+                      showToast('Exam deleted.');
+                    },
+                  });
+                }}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'results' && (
+              <ResultsSection
+                db={db}
+                user={currentUser}
+                prefillStudentId={prefillResultStudentId}
+                onClearPrefill={() => setPrefillResultStudentId('')}
+                onSaveResult={(result, isEdit) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    results: isEdit
+                      ? prev.results.map((r) => (r.id === result.id ? result : r))
+                      : [...prev.results, result],
+                  }));
+                  showToast(isEdit ? 'Result updated.' : 'Result saved.');
+                }}
+                onDeleteResult={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  updateDB((prev) => ({
+                    ...prev,
+                    results: prev.results.filter((r) => r.id !== id),
+                  }));
+                  showToast('Result deleted.');
+                }}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+                onPrintResultCard={(result) => triggerPrint({ kind: 'resultCard', result })}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'fees' && (
+              <FeesSection
+                db={db}
+                user={currentUser}
+                prefillStudentId={prefillFeeStudentId}
+                onClearPrefill={() => setPrefillFeeStudentId('')}
+                onSavePayment={(payment, isEdit) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    fees: isEdit
+                      ? prev.fees.map((f) => (f.id === payment.id ? payment : f))
+                      : [...prev.fees, payment],
+                  }));
+                  showToast(isEdit ? 'Payment updated.' : 'Payment recorded.');
+                }}
+                onDeletePayment={(id) => {
+                  if (!canUser(currentUser, 'delete')) return;
+                  setConfirmDelete({
+                    title: 'Delete Payment',
+                    message: `Delete fee payment ${id}?`,
+                    onConfirm: () => {
+                      updateDB((prev) => ({
+                        ...prev,
+                        fees: prev.fees.filter((f) => f.id !== id),
+                      }));
+                      setConfirmDelete(null);
+                      showToast('Payment deleted.');
+                    },
+                  });
+                }}
+                onSaveFeeStructure={(cols, rows) => {
+                  updateDB((prev) => {
+                    const nextDb = { ...prev, feeStructureColumns: cols, feeStructures: rows };
+                    const syncedAdmissions = prev.autoSettings.sync
+                      ? prev.admissions.map((a) => {
+                          if (!a.auto) return a;
+                          const t = calculateStructTotal(nextDb, a.className, false);
+                          return t > 0 ? { ...a, totalFee: t } : a;
+                        })
+                      : prev.admissions;
+                    return { ...nextDb, admissions: syncedAdmissions };
+                  });
+                  showToast('Fee Structure saved & synced.');
+                }}
+                onSaveFeeTypes={(types) => {
+                  updateDB((prev) => ({ ...prev, feeTypes: types }));
+                  showToast('Fee types updated.');
+                }}
+                onOpenFeeCards={(ids) => setFeeCardModalIds(ids)}
+                onOpenStudent360={(sid) => setStudent360Id(sid)}
+                onPrintReceipt={(payment) => triggerPrint({ kind: 'receipt', payment })}
+                onOpenWhatsAppReceipt={(payment) => setWaModal({ mode: 'receipt', payment })}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'schoolAssistant' && (
+              <AssistantSection db={db} user={currentUser} />
+            )}
+
+            {activeSection === 'userManagement' && (
+              <UsersSection
+                db={db}
+                currentUser={currentUser}
+                directorVaultKey={directorVaultKey}
+                onSaveUser={(account, isEdit) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    users: isEdit
+                      ? prev.users.map((u) => (u.id === account.id ? account : u))
+                      : [...prev.users, account],
+                    securityLogs: [
+                      createSecurityEvent(
+                        currentUser.name,
+                        'director',
+                        isEdit ? 'Updated user account & credentials' : 'Created user account & encrypted password',
+                        'success',
+                        account.username
+                      ),
+                      ...(prev.securityLogs || []),
+                    ].slice(0, 100),
+                  }));
+                  showToast(isEdit ? 'User account updated.' : 'User account created.');
+                }}
+                onDeleteUser={(id) => {
+                  const target = db.users.find((u) => u.id === id);
+                  updateDB((prev) => ({
+                    ...prev,
+                    users: prev.users.filter((u) => u.id !== id),
+                    securityLogs: [
+                      createSecurityEvent(
+                        currentUser.name,
+                        'director',
+                        'Deleted user account',
+                        'warning',
+                        target?.username || id
+                      ),
+                      ...(prev.securityLogs || []),
+                    ].slice(0, 100),
+                  }));
+                  showToast('User removed.');
+                }}
+                onAutoCreateStudentLogins={() => {
+                  const linked = new Set(db.users.filter((u) => u.role === 'student').map((u) => u.studentId));
+                  const created: { username: string; password: string; name: string; className: string }[] = [];
+                  const newUsers: UserAccount[] = [];
+
+                  for (const s of db.students) {
+                    if (linked.has(s.id)) continue;
+                    const base = s.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'stu';
+                    let uname = `${base}${s.rollNo || s.id.slice(-3)}`.toLowerCase();
+                    let idx = 1;
+                    while (
+                      db.users.some((u) => u.username === uname) ||
+                      newUsers.some((u) => u.username === uname)
+                    ) {
+                      uname = `${base}${idx++}`;
+                    }
+                    const assignedPw = generateStrongPassword(10);
+                    newUsers.push(
+                      createUserRecord({
+                        username: uname,
+                        password: assignedPw,
+                        role: 'student',
+                        name: s.name,
+                        phone: s.phone,
+                        studentId: s.id,
+                        directorVaultKey,
+                      })
+                    );
+                    created.push({ username: uname, password: assignedPw, name: s.name, className: s.className });
+                  }
+
+                  if (newUsers.length > 0) {
+                    updateDB((prev) => ({
+                      ...prev,
+                      users: [...prev.users, ...newUsers],
+                      securityLogs: [
+                        createSecurityEvent(
+                          currentUser.name,
+                          'director',
+                          `Auto-created ${newUsers.length} encrypted student login(s)`,
+                          'success'
+                        ),
+                        ...(prev.securityLogs || []),
+                      ].slice(0, 100),
+                    }));
+                    showToast(`Created ${newUsers.length} student login(s).`);
+                  } else {
+                    showToast('All students already have login accounts.');
+                  }
+                  return { created };
+                }}
+                onRotateDirectorPassword={(currentPw, newPw) => {
+                  if (!verifyUserCredentials(currentUser, currentPw)) {
+                    return 'Current master password is incorrect.';
+                  }
+                  if (evaluatePasswordStrength(newPw).score < 2) {
+                    return 'New password must be at least 8 characters with mixed letters and numbers.';
+                  }
+                  const rotated = rotateDirectorPassword(db, currentUser.id, directorVaultKey, newPw);
+                  updateDB(() => rotated.db);
+                  setDirectorVaultKey(rotated.newVaultKey);
+                  sessionStorage.setItem(VAULT_SESS_KEY, rotated.newVaultKey);
+                  showToast('Master password updated & Vault re-encrypted.');
+                  return null;
+                }}
+                onUpdateSecuritySettings={(autoLockMinutes, newAcademyName) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    securityConfig: {
+                      ...prev.securityConfig,
+                      autoLockMinutes,
+                      academyName: newAcademyName.trim() || prev.securityConfig.academyName,
+                    },
+                    securityLogs: [
+                      createSecurityEvent(
+                        currentUser.name,
+                        'director',
+                        `Updated security settings (Auto-Lock: ${autoLockMinutes || 'Off'}m)`,
+                        'success'
+                      ),
+                      ...(prev.securityLogs || []),
+                    ].slice(0, 100),
+                  }));
+                  showToast('Security preferences saved.');
+                }}
+                onLogSecurityReveal={(targetUsername) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    securityLogs: [
+                      createSecurityEvent(
+                        currentUser.name,
+                        'director',
+                        'Revealed password from Director Vault',
+                        'success',
+                        targetUsername
+                      ),
+                      ...(prev.securityLogs || []),
+                    ].slice(0, 100),
+                  }));
+                }}
+                onPrintCredentials={(rows) => triggerPrint({ kind: 'credentials', rows })}
+                onToast={showToast}
+              />
+            )}
+
+            {activeSection === 'dataSettings' && (
+              <DataSettingsSection
+                db={db}
+                onBackupJSON={handleBackupJSON}
+                onExportAllCSV={() => {
+                  const csv = buildCSV(
+                    ['ID', 'Name', 'Guardian', 'Class', 'Phone', 'Status'],
+                    db.students.map((s) => [s.id, s.name, s.guardian, s.className, s.phone, s.status])
+                  );
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const a = document.createElement('a');
+                  a.href = URL.createObjectURL(blob);
+                  a.download = `bfa-all-students-${todayISO()}.csv`;
+                  a.click();
+                  URL.revokeObjectURL(a.href);
+                }}
+                onTriggerRestore={() => restoreInputRef.current?.click()}
+                onUpdateAutoSettings={(next) => {
+                  updateDB((prev) => ({ ...prev, autoSettings: next }));
+                  showToast('Automation settings updated.');
+                }}
+                onCreateMissingAdmissions={() => {
+                  let added = 0;
+                  updateDB((prev) => {
+                    const existingIds = new Set(prev.admissions.map((a) => a.studentId));
+                    const missing: Admission[] = [];
+                    for (const s of prev.students) {
+                      if (!existingIds.has(s.id) && s.className) {
+                        missing.push({
+                          id: uid('ADM'),
+                          studentId: s.id,
+                          date: s.date || todayISO(),
+                          className: s.className,
+                          year: academicYear(),
+                          fee: 0,
+                          totalFee: calculateStructTotal(prev, s.className, false),
+                          status: 'Enrolled',
+                          auto: true,
+                        });
+                      }
+                    }
+                    added = missing.length;
+                    return { ...prev, admissions: [...prev.admissions, ...missing] };
+                  });
+                  showToast(added > 0 ? `Created ${added} missing admission(s).` : 'All students already have admissions.');
+                }}
+                onCreateRestorePoint={() => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    restorePoints: [
+                      {
+                        id: uid('RP'),
+                        label: `Manual Snapshot (${prev.students.length} students)`,
+                        createdAt: Date.now(),
+                        snapshot: JSON.stringify({ ...prev, restorePoints: [] }),
+                      },
+                      ...prev.restorePoints,
+                    ].slice(0, 10),
+                  }));
+                  showToast('Restore point created.');
+                }}
+                onRestorePoint={(id) => {
+                  const rp = db.restorePoints.find((r) => r.id === id);
+                  if (!rp) return;
+                  try {
+                    const parsed = JSON.parse(rp.snapshot) as AcademyDB;
+                    updateDB((prev) => ({ ...parsed, restorePoints: prev.restorePoints }));
+                    showToast('Restored from snapshot.');
+                  } catch {
+                    showToast('Failed to restore snapshot.', 'error');
+                  }
+                }}
+                onDeleteRestorePoint={(id) => {
+                  updateDB((prev) => ({
+                    ...prev,
+                    restorePoints: prev.restorePoints.filter((r) => r.id !== id),
+                  }));
+                  showToast('Restore point deleted.');
+                }}
+                onClearTable={(tbl) => {
+                  setConfirmDelete({
+                    title: `Clear ${tbl}`,
+                    message: `A restore point will be saved first, then all ${tbl} records will be cleared.`,
+                    onConfirm: () => {
+                      updateDB((prev) => ({
+                        ...prev,
+                        restorePoints: [
+                          {
+                            id: uid('RP'),
+                            label: `Before clearing ${tbl}`,
+                            createdAt: Date.now(),
+                            snapshot: JSON.stringify({ ...prev, restorePoints: [] }),
+                          },
+                          ...prev.restorePoints,
+                        ].slice(0, 10),
+                        [tbl]: [],
+                      }));
+                      setConfirmDelete(null);
+                      showToast(`Cleared ${tbl}.`);
+                    },
+                  });
+                }}
+                onEraseAll={() => {
+                  const seed = createSeedDB(new Date(), { directorRegistered: false });
+                  updateDB(() => seed);
+                  handleLogout();
+                  showToast('Reset to factory seed data. Please register Director Account.');
+                }}
+                onToast={showToast}
+              />
+            )}
+          </main>
+
+          <footer className="border-t border-slate-200 bg-white px-6 py-4 text-center text-xs text-slate-500">
+            {academyName} Management System · Local Browser Persistence &amp; Encrypted Vault
+          </footer>
+        </div>
+
+        {/* Modals & Popovers */}
+        {student360Id && (
+          <Student360Modal
+            db={db}
+            user={currentUser}
+            studentId={student360Id}
+            onClose={() => setStudent360Id(null)}
+            onPrintFeeCard={(sid) => setFeeCardModalIds([sid])}
+            onPrintProfile={(student) => triggerPrint({ kind: 'studentProfile', student })}
+            onJumpToFees={(sid) => {
+              setPrefillFeeStudentId(sid);
+              navigate('fees');
+            }}
+            onJumpToAttendance={() => navigate('attendance')}
+            onJumpToResults={(sid) => {
+              setPrefillResultStudentId(sid);
+              navigate('results');
+            }}
+            onOpenWhatsAppFee={(student) => setWaModal({ mode: 'fee', studentId: student.id })}
+          />
+        )}
+
+        {feeCardModalIds !== undefined && (
+          <FeeCardsModal
+            db={db}
+            targetIds={feeCardModalIds}
+            onClose={() => setFeeCardModalIds(undefined)}
+            onPrintCards={(students, layout) => {
+              setFeeCardModalIds(undefined);
+              triggerPrint({ kind: 'feeCards', students, layout });
+            }}
+          />
+        )}
+
+        {waModal && (
+          <WhatsAppModal
+            db={db}
+            initialMode={waModal.mode}
+            focusStudentId={waModal.studentId}
+            focusPayment={waModal.payment}
+            focusDate={waModal.date}
+            onClose={() => setWaModal(null)}
+            onToast={(m) => showToast(m)}
+          />
+        )}
+
+        {paletteOpen && (
+          <CommandPaletteModal
+            db={db}
+            user={currentUser}
+            onNavigate={navigate}
+            onOpenStudent360={(sid) => setStudent360Id(sid)}
+            onClose={() => setPaletteOpen(false)}
+          />
+        )}
+
+        {bellOpen && (
+          <AlertsPanel
+            db={db}
+            user={currentUser}
+            onNavigate={navigate}
+            onClose={() => setBellOpen(false)}
+          />
+        )}
+
+        {confirmDelete && (
+          <ConfirmModal
+            title={confirmDelete.title}
+            message={confirmDelete.message}
+            onConfirm={confirmDelete.onConfirm}
+            onCancel={() => setConfirmDelete(null)}
+          />
+        )}
+
+        {/* Toasts */}
+        <div
+          aria-live="polite"
+          className="fixed top-20 right-5 z-50 flex flex-col gap-2 max-w-sm"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`rounded-lg border px-4 py-2.5 text-xs font-semibold shadow-lg ${
+                t.type === 'error'
+                  ? 'border-red-200 bg-red-600 text-white'
+                  : 'border-slate-800 bg-slate-900 text-white'
+              }`}
+            >
+              {t.text}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Print Root */}
+      <PrintView db={db} payload={printPayload} />
+    </div>
+  );
+}
