@@ -662,6 +662,40 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // Zero-PII Online Director Campus Directory
+    // ------------------------------------------------------------------
+    function isValidDirectorDirectoryEntry(data, schoolId) {
+      return data.keys().hasAll(['id', 'academyName', 'directorName', 'institutionLevel', 'studentCount', 'hasOnlineAccount', 'ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'academyName', 'directorName', 'institutionLevel', 'studentCount', 'hasOnlineAccount', 'ownerUid', 'updatedAt']) &&
+        data.id == schoolId &&
+        data.academyName is string && data.academyName.size() >= 1 && data.academyName.size() <= 160 &&
+        data.directorName is string && data.directorName.size() >= 1 && data.directorName.size() <= 140 &&
+        data.institutionLevel in ['school', 'college', 'university', 'all'] &&
+        data.studentCount is number && data.studentCount >= 0 && data.studentCount <= 1000000 &&
+        data.hasOnlineAccount is bool &&
+        isValidId(data.ownerUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /directorDirectory/{schoolId} {
+      allow get: if isValidId(schoolId) && (isGlobalAdmin() || existing().hasOnlineAccount == true);
+      allow list: if isGlobalAdmin() || existing().hasOnlineAccount == true;
+      allow create: if isValidId(schoolId) &&
+        isSchoolDirectorOrAdmin(schoolId) &&
+        isValidDirectorDirectoryEntry(incoming(), schoolId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(schoolId) &&
+        isSchoolDirectorOrAdmin(schoolId) &&
+        isValidDirectorDirectoryEntry(incoming(), schoolId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['academyName', 'directorName', 'institutionLevel', 'studentCount', 'hasOnlineAccount', 'updatedAt']);
+      allow delete: if isValidId(schoolId) && isSchoolDirectorOrAdmin(schoolId);
+    }
+
+    // ------------------------------------------------------------------
     // Collection Group Query Gate for Invited Users Claiming Access
     // ------------------------------------------------------------------
     match /{path=**}/invites/{inviteId} {

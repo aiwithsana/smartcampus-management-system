@@ -574,12 +574,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "version", "date", "title", "featureKey", "summary", "details", "releasedAt", "active", "publishedBy", "createdAt", "updatedAt"]
+    },
+    "DirectorDirectoryEntry": {
+      "title": "DirectorDirectoryEntry",
+      "description": "Zero-PII campus catalog entry so online-enabled Director workspaces appear in the Online Directors selector.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academyName": { "type": "string", "maxLength": 160 },
+        "directorName": { "type": "string", "maxLength": 140 },
+        "institutionLevel": { "type": "string", "enum": ["school", "college", "university", "all"] },
+        "studentCount": { "type": "number" },
+        "hasOnlineAccount": { "type": "boolean" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "academyName", "directorName", "institutionLevel", "studentCount", "hasOnlineAccount", "ownerUid", "updatedAt"]
     }
   },
   "firestore": {
     "/softwareUpdates/{updateId}": {
       "schema": { "$ref": "#/entities/SoftwareUpdateRelease" },
       "description": "Global non-PII software update release notifications published by the verified owner admin and read by verified signed-in devices."
+    },
+    "/directorDirectory/{schoolId}": {
+      "schema": { "$ref": "#/entities/DirectorDirectoryEntry" },
+      "description": "Zero-PII public catalog of online-enabled campus Director accounts."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

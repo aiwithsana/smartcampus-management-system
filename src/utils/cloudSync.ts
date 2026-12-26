@@ -16,6 +16,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -1602,3 +1603,86 @@ export async function migrateLocalWorkspaceToCloud(params: {
     allMatched: counts.every((c) => c.matched),
   };
 }
+
+export interface CloudDirectorDirectoryDoc {
+  id: string;
+  academyName: string;
+  directorName: string;
+  institutionLevel: InstitutionLevel;
+  studentCount: number;
+  hasOnlineAccount: true;
+  ownerUid: string;
+  updatedAt?: unknown;
+}
+
+export async function fetchOnlineDirectorDirectory(
+  maxItems = 50
+): Promise<CloudDirectorDirectoryDoc[]> {
+  try {
+    const q = query(
+      collection(firestoreDb, 'directorDirectory'),
+      where('hasOnlineAccount', '==', true),
+      limit(Math.max(1, Math.min(100, maxItems)))
+    );
+    const snap = await getDocs(q);
+    recordQuotaOperation('reads', Math.max(1, snap.size));
+    const list: CloudDirectorDirectoryDoc[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Partial<CloudDirectorDirectoryDoc>;
+      if (data && data.id && data.academyName) {
+        list.push({
+          id: data.id,
+          academyName: clampString(data.academyName, 160, 'SmartCampus Online'),
+          directorName: clampString(data.directorName, 140, 'Director'),
+          institutionLevel:
+            data.institutionLevel === 'school' ||
+            data.institutionLevel === 'college' ||
+            data.institutionLevel === 'university'
+              ? data.institutionLevel
+              : 'all',
+          studentCount: Math.max(0, Number(data.studentCount) || 0),
+          hasOnlineAccount: true,
+          ownerUid: String(data.ownerUid || ''),
+          updatedAt: data.updatedAt,
+        });
+      }
+    });
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertOnlineDirectorDirectory(params: {
+  schoolId: string;
+  ownerUid: string;
+  academyName: string;
+  directorName: string;
+  institutionLevel?: InstitutionLevel;
+  studentCount: number;
+}): Promise<void> {
+  const safeSchoolId = normalizeBlueprintId(params.schoolId, 'SCH');
+  const safeOwnerUid = normalizeBlueprintId(params.ownerUid, 'USR');
+  const level: InstitutionLevel =
+    params.institutionLevel === 'school' ||
+    params.institutionLevel === 'college' ||
+    params.institutionLevel === 'university'
+      ? params.institutionLevel
+      : 'all';
+  try {
+    await setDoc(doc(firestoreDb, 'directorDirectory', safeSchoolId), {
+      id: safeSchoolId,
+      academyName: clampString(params.academyName, 160, 'SmartCampus Online'),
+      directorName: clampString(params.directorName, 140, 'Director'),
+      institutionLevel: level,
+      studentCount: Math.max(0, Math.min(1000000, Math.round(Number(params.studentCount) || 0))),
+      hasOnlineAccount: true,
+      ownerUid: safeOwnerUid,
+      updatedAt: serverTimestamp(),
+    });
+    recordQuotaOperation('writes', 1);
+  } catch (err) {
+    console.warn('Could not update directorDirectory catalog:', err);
+  }
+}
+

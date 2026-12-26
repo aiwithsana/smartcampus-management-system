@@ -164,6 +164,9 @@ export interface LoginWorkspaceLike {
   institutionLevel?: InstitutionLevel;
   disabled?: boolean;
   locked?: boolean;
+  hasOnlineAccount?: boolean;
+  cloudSchoolId?: string;
+  accountMode?: 'online' | 'offline';
 }
 
 /**

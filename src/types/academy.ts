@@ -127,6 +127,9 @@ export interface SecurityConfig {
     updatedAt?: string;
   };
   directorVaultMeta?: DirectorVaultFolderMeta;
+  hasOnlineAccount?: boolean;
+  cloudSchoolId?: string;
+  lastSyncedAt?: number;
 }
 
 export interface WorkspaceSummary {
@@ -138,6 +141,9 @@ export interface WorkspaceSummary {
   studentCount: number;
   disabled?: boolean;
   locked?: boolean;
+  hasOnlineAccount?: boolean;
+  cloudSchoolId?: string;
+  accountMode?: 'online' | 'offline';
 }
 
 export interface Student {

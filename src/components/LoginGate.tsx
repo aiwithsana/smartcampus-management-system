@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -39,6 +39,10 @@ import {
 import { programmerApiFetch } from '../utils/programmerClientFallback';
 import { PROGRAMMER_OWNER_EMAIL } from '../utils/programmerGovernance';
 import { filterWorkspacesByLevelAndQuery } from '../utils/multiChatUpdates';
+import {
+  type DirectorAccountMode,
+  filterWorkspacesByAccountMode,
+} from '../utils/directorSync';
 import { SmartInput, SmartSelect } from './SmartFields';
 import { SecretPasswordInput } from './SecretPasswordInput';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -213,7 +217,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   const [recKeyNewPass, setRecKeyNewPass] = useState('');
   const [recKeyError, setRecKeyError] = useState('');
 
-  // Director education level scope filter at sign-in time (All Levels by default)
+  // Director online/offline account mode + education level filters at sign-in time
+  const [accountModeFilter, setAccountModeFilter] = useState<DirectorAccountMode>('all');
   const [loginScope, setLoginScope] = useState<InstitutionLevel>('all');
   const [loginRole, setLoginRole] = useState<'teacher' | 'student' | 'staff'>('student');
   const [submittingLogin, setSubmittingLogin] = useState(false);
@@ -242,15 +247,34 @@ export const LoginGate: React.FC<LoginGateProps> = ({
     },
   }[loginRole];
 
-  // When changing the login level filter, auto-select the first matching director workspace
-  const filteredLevelWorkspaces = filterWorkspacesByLevelAndQuery(workspaces, loginScope, workspaceQuery);
+  // Memoized fast filtering for Online / Offline Directors + Education Level + Search query
+  const modeCounts = useMemo(() => {
+    let online = 0;
+    let offline = 0;
+    for (const w of workspaces) {
+      if (w.accountMode === 'online' || w.hasOnlineAccount) online += 1;
+      else offline += 1;
+    }
+    return { all: workspaces.length, online, offline };
+  }, [workspaces]);
+
+  const modeFilteredWorkspaces = useMemo(
+    () => filterWorkspacesByAccountMode(workspaces, accountModeFilter),
+    [workspaces, accountModeFilter]
+  );
+
+  const filteredLevelWorkspaces = useMemo(
+    () => filterWorkspacesByLevelAndQuery(modeFilteredWorkspaces, loginScope, workspaceQuery),
+    [modeFilteredWorkspaces, loginScope, workspaceQuery]
+  );
+
   useEffect(() => {
     if (!onSelectWorkspace) return;
     if (filteredLevelWorkspaces.length === 0) return;
     if (!filteredLevelWorkspaces.some((w) => w.id === activeWorkspaceId)) {
       onSelectWorkspace(filteredLevelWorkspaces[0].id);
     }
-  }, [loginScope, filteredLevelWorkspaces, activeWorkspaceId, onSelectWorkspace]);
+  }, [accountModeFilter, loginScope, filteredLevelWorkspaces, activeWorkspaceId, onSelectWorkspace]);
 
   // Lockout + OTP expiry countdown tick
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -594,64 +618,131 @@ export const LoginGate: React.FC<LoginGateProps> = ({
               </div>
 
               {workspaces.length > 0 && (
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Filter by Education Level
-                    </span>
-                    <span className="text-[11px] font-medium text-blue-700">
-                      {loginScope === 'all' ? 'All Levels' : INSTITUTION_LEVEL_META[loginScope].shortLabel}
-                    </span>
+                <div className="space-y-2.5">
+                  {/* Online vs Offline Directors filter */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Director Account Mode
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {accountModeFilter === 'all'
+                          ? `${modeCounts.online} Online · ${modeCounts.offline} Offline`
+                          : accountModeFilter === 'online'
+                          ? 'Cloud-linked Directors'
+                          : 'Local / Offline Directors'}
+                      </span>
+                    </div>
+                    <div
+                      className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1"
+                      role="radiogroup"
+                      aria-label="Director Online or Offline Filter"
+                    >
+                      {(
+                        [
+                          { id: 'all', label: 'All', ariaLabel: 'All Directors', count: modeCounts.all, icon: 'all' },
+                          { id: 'online', label: 'Online', ariaLabel: 'Online Directors', count: modeCounts.online, icon: 'online' },
+                          { id: 'offline', label: 'Offline', ariaLabel: 'Offline Directors', count: modeCounts.offline, icon: 'offline' },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = accountModeFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            aria-label={`${opt.ariaLabel} (${opt.count})`}
+                            data-testid={`login-mode-${opt.id}`}
+                            onClick={() => {
+                              setAccountModeFilter(opt.id);
+                              setError('');
+                            }}
+                            className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold whitespace-nowrap transition-all ${
+                              selected
+                                ? opt.id === 'online'
+                                  ? 'bg-emerald-600 text-white shadow-sm'
+                                  : opt.id === 'offline'
+                                  ? 'bg-slate-800 text-white shadow-sm'
+                                  : 'bg-white text-blue-700 shadow-sm'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {opt.icon === 'online' && <Cloud className="h-3.5 w-3.5 shrink-0" />}
+                            {opt.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 shrink-0" />}
+                            <span>{opt.label}</span>
+                            <span
+                              className={`font-mono-num text-[10px] ${
+                                selected ? 'opacity-90' : 'text-slate-400'
+                              }`}
+                            >
+                              ({opt.count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div
-                    className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
-                    role="radiogroup"
-                    aria-label="Director Login Education Level"
-                  >
-                    {(['all', 'school', 'college', 'university'] as InstitutionLevel[]).map((lvl) => {
-                      const selected = loginScope === lvl;
-                      const meta = INSTITUTION_LEVEL_META[lvl];
-                      const count =
-                        lvl === 'all'
-                          ? workspaces.length
-                          : workspaces.filter((w) => (w.institutionLevel || 'all') === lvl).length;
-                      return (
-                        <button
-                          key={lvl}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          data-testid={`login-scope-${lvl}`}
-                          onClick={() => {
-                            setLoginScope(lvl);
-                            setError('');
-                          }}
-                          className={`rounded-lg border px-2.5 py-2 text-left transition-all ${
-                            selected
-                              ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600/30'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[11px] font-bold leading-tight truncate">
-                              {lvl === 'all' ? 'All Levels' : meta.label.replace(' Director', '')}
-                            </span>
-                            <span className="text-[10px] font-mono-num font-semibold text-slate-500">
-                              {count}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-[10px] leading-tight text-slate-500 truncate">
-                            {lvl === 'all'
-                              ? 'Pre-K to PhD'
-                              : lvl === 'school'
-                              ? 'Up to Class 12'
-                              : lvl === 'college'
-                              ? 'Inter · Assoc · BS'
-                              : 'BS · MS · PhD'}
-                          </div>
-                        </button>
-                      );
-                    })}
+
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Filter by Education Level
+                      </span>
+                      <span className="text-[11px] font-medium text-blue-700">
+                        {loginScope === 'all' ? 'All Levels' : INSTITUTION_LEVEL_META[loginScope].shortLabel}
+                      </span>
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                      role="radiogroup"
+                      aria-label="Director Login Education Level"
+                    >
+                      {(['all', 'school', 'college', 'university'] as InstitutionLevel[]).map((lvl) => {
+                        const selected = loginScope === lvl;
+                        const meta = INSTITUTION_LEVEL_META[lvl];
+                        const count =
+                          lvl === 'all'
+                            ? modeFilteredWorkspaces.length
+                            : modeFilteredWorkspaces.filter((w) => (w.institutionLevel || 'all') === lvl).length;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            data-testid={`login-scope-${lvl}`}
+                            onClick={() => {
+                              setLoginScope(lvl);
+                              setError('');
+                            }}
+                            className={`rounded-lg border px-2.5 py-2 text-left transition-all ${
+                              selected
+                                ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600/30'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold leading-tight truncate">
+                                {lvl === 'all' ? 'All Levels' : meta.label.replace(' Director', '')}
+                              </span>
+                              <span className="text-[10px] font-mono-num font-semibold text-slate-500">
+                                {count}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] leading-tight text-slate-500 truncate">
+                              {lvl === 'all'
+                                ? 'Pre-K to PhD'
+                                : lvl === 'school'
+                                ? 'Up to Class 12'
+                                : lvl === 'college'
+                                ? 'Inter · Assoc · BS'
+                                : 'BS · MS · PhD'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
@@ -707,7 +798,13 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                       className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {filteredWorkspaces.length === 0 ? (
-                        <option value="">No director accounts</option>
+                        <option value="">
+                          {accountModeFilter === 'online'
+                            ? 'No online director accounts yet'
+                            : accountModeFilter === 'offline'
+                            ? 'No offline director accounts'
+                            : 'No director accounts'}
+                        </option>
                       ) : (
                         filteredWorkspaces.map((ws) => {
                           const statusLabel = ws.disabled
@@ -715,15 +812,22 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                             : ws.locked
                             ? 'Locked'
                             : 'Allowed';
+                          const modeLabel =
+                            ws.accountMode === 'online' || ws.hasOnlineAccount ? 'Online' : 'Offline';
                           return (
                             <option key={ws.id} value={ws.id}>
-                              [{statusLabel}] {ws.academyName} — Director: {ws.directorName} ({ws.studentCount} students)
+                              [{modeLabel} · {statusLabel}] {ws.academyName} — {ws.directorName} ({ws.studentCount} students)
                             </option>
                           );
                         })
                       )}
                     </SmartSelect>
                   </div>
+                  {accountModeFilter === 'online' && modeCounts.online === 0 && (
+                    <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
+                      No Online Director accounts synced yet. Once a Director signs in with Central Cloud on the desktop or web app, their campus appears here automatically.
+                    </p>
+                  )}
                 </div>
                 );
               })()}

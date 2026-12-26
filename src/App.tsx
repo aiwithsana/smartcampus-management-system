@@ -200,12 +200,24 @@ import { DynamicSchemaProvider } from './context/DynamicSchemaContext';
 import { useFirebase } from './context/FirebaseContext';
 import {
   type DocMetadataMap,
+  fetchOnlineDirectorDirectory,
   memberToUserAccount,
   migrateLocalWorkspaceToCloud,
   subscribeToSchoolData,
   type SubscriptionPatch,
   syncDiffToCloud,
+  upsertOnlineDirectorDirectory,
 } from './utils/cloudSync';
+import {
+  buildOnlineDirectoryEntry,
+  classifyWorkspaceAccountMode,
+  ensureTwoOfflineDirectors,
+  loadCachedOnlineDirectory,
+  mergeDirectorDatabases,
+  mergeWorkspaceSummariesWithOnlineDirectory,
+  type OnlineDirectorDirectoryEntry,
+  saveCachedOnlineDirectory,
+} from './utils/directorSync';
 
 const STORE_KEY = 'bfaAcademyManagement_v4';
 const WORKSPACES_KEY = 'bfaAcademyWorkspaces_v1';
@@ -475,10 +487,11 @@ function loadInitialWorkspaceStore(): {
           }
         }
       }
-      const ids = Object.keys(normalizedMap);
+      const ensured = ensureTwoOfflineDirectors(normalizedMap);
+      const finalMap = ensured.workspaces;
+      const finalIds = Object.keys(finalMap);
       const savedActive = localStorage.getItem(ACTIVE_WS_KEY) || '';
-      const activeId = savedActive && normalizedMap[savedActive] ? savedActive : ids[0] || '';
-      const activeDb = activeId ? normalizedMap[activeId] : emptyFallback;
+      const activeId = savedActive && finalMap[savedActive] ? savedActive : finalIds[0] || '';
       if (localStorage.getItem('bfa_display_defaults_v2') !== '1') {
         try {
           localStorage.setItem('bfa_click_sound_enabled', '0');
@@ -487,14 +500,11 @@ function loadInitialWorkspaceStore(): {
           // ignore storage errors
         }
       }
-      try {
-        localStorage.setItem(WORKSPACES_KEY, JSON.stringify(normalizedMap));
-      } catch {
-        // ignore storage errors
+      const nextActiveDb = activeId ? finalMap[activeId] : emptyFallback;
+      if (ensured.changed) {
+        persistWorkspacesToLocalStorage(finalMap, activeId, nextActiveDb);
       }
-      const nextActiveDb = activeId ? normalizedMap[activeId] : emptyFallback;
-      localStorage.setItem(STORE_KEY, JSON.stringify(nextActiveDb));
-      return { workspaces: normalizedMap, activeWorkspaceId: activeId, db: nextActiveDb };
+      return { workspaces: finalMap, activeWorkspaceId: activeId, db: nextActiveDb };
     }
 
     const rawLegacy = localStorage.getItem(STORE_KEY);
@@ -502,17 +512,20 @@ function loadInitialWorkspaceStore(): {
       const normalizedLegacy = normalizeAcademyDB(JSON.parse(rawLegacy) as Partial<AcademyDB>);
       if (normalizedLegacy.securityConfig?.directorRegistered) {
         const migratedId = 'WS-DEFAULT';
-        const workspaces = { [migratedId]: normalizedLegacy };
-        localStorage.setItem(WORKSPACES_KEY, JSON.stringify(workspaces));
-        localStorage.setItem(ACTIVE_WS_KEY, migratedId);
-        return { workspaces, activeWorkspaceId: migratedId, db: normalizedLegacy };
+        const ensured = ensureTwoOfflineDirectors({ [migratedId]: normalizedLegacy });
+        persistWorkspacesToLocalStorage(ensured.workspaces, migratedId, normalizedLegacy);
+        return { workspaces: ensured.workspaces, activeWorkspaceId: migratedId, db: normalizedLegacy };
       }
     }
   } catch {
-    // Fall back to clean empty initial workspace
+    // Fall back to clean offline defaults
   }
-  localStorage.setItem(STORE_KEY, JSON.stringify(emptyFallback));
-  return { workspaces: {}, activeWorkspaceId: '', db: emptyFallback };
+  const ensured = ensureTwoOfflineDirectors({});
+  const defaultIds = Object.keys(ensured.workspaces);
+  const firstId = defaultIds[0] || '';
+  const firstDb = firstId ? ensured.workspaces[firstId] : emptyFallback;
+  persistWorkspacesToLocalStorage(ensured.workspaces, firstId, firstDb);
+  return { workspaces: ensured.workspaces, activeWorkspaceId: firstId, db: firstDb };
 }
 
 const FALLBACK_SECTION_ORDER: SectionId[] = [
@@ -680,6 +693,10 @@ export default function App() {
   const [remoteProgAuthorizeDevice, setRemoteProgAuthorizeDevice] = useState(true);
   const [remoteProgBusy, setRemoteProgBusy] = useState(false);
   const [remoteProgErr, setRemoteProgErr] = useState('');
+
+  const [onlineDirectory, setOnlineDirectory] = useState<OnlineDirectorDirectoryEntry[]>(() =>
+    loadCachedOnlineDirectory()
+  );
 
   const fb = useFirebase();
   const isCloudSession = Boolean(
@@ -947,6 +964,21 @@ export default function App() {
   const cloudMetaCacheRef = useRef<DocMetadataMap>(new Map());
   const lastCloudSyncedDbRef = useRef<AcademyDB | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
+  const offlineMirrorTimerRef = useRef<number | null>(null);
+
+  const scheduleOfflineMirrorWrite = useCallback((wsId: string, nextDb: AcademyDB) => {
+    if (!wsId) return;
+    const nextWorkspaces = { ...workspacesRef.current, [wsId]: nextDb };
+    workspacesRef.current = nextWorkspaces;
+    if (offlineMirrorTimerRef.current) {
+      window.clearTimeout(offlineMirrorTimerRef.current);
+    }
+    offlineMirrorTimerRef.current = window.setTimeout(() => {
+      offlineMirrorTimerRef.current = null;
+      setWorkspaces(workspacesRef.current);
+      persistWorkspacesToLocalStorage(workspacesRef.current, wsId, nextDb);
+    }, 800);
+  }, []);
 
   const updateDB = useCallback(
     (
@@ -959,6 +991,19 @@ export default function App() {
       setDb(next);
 
       if (isCloudSessionRef.current) {
+        // Fast non-blocking mirror so online edits are instantly present when switching to offline
+        const cloudWsId = fbRef.current.cloudSchoolId || activeWorkspaceIdRef.current;
+        if (cloudWsId) {
+          scheduleOfflineMirrorWrite(cloudWsId, {
+            ...next,
+            securityConfig: {
+              ...next.securityConfig,
+              hasOnlineAccount: true,
+              cloudSchoolId: cloudWsId,
+              lastSyncedAt: Date.now(),
+            },
+          });
+        }
         if (!options?.skipRemotePush) {
           const fbState = fbRef.current;
           const schoolId = fbState.cloudSchoolId;
@@ -1001,7 +1046,7 @@ export default function App() {
                   showToast(msg, 'error');
                 }
               }
-            }, 50);
+            }, 60);
           }
         }
         return;
@@ -1032,7 +1077,7 @@ export default function App() {
         }, 40);
       }
     },
-    [pushDatabaseToServer, showToast]
+    [pushDatabaseToServer, scheduleOfflineMirrorWrite, showToast]
   );
 
   const handleSelectWorkspace = useCallback((wsId: string) => {
@@ -1113,10 +1158,97 @@ export default function App() {
   useEffect(() => {
     void refreshGovernanceAndUpdates(activeWorkspaceId || 'default');
     const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void refreshGovernanceAndUpdates(activeWorkspaceIdRef.current || 'default');
-    }, 8000);
+    }, 30000);
     return () => window.clearInterval(id);
   }, [activeWorkspaceId, refreshGovernanceAndUpdates]);
+
+  // Fetch lightweight zero-PII Online Director Directory once on boot / reconnect
+  useEffect(() => {
+    let alive = true;
+    const syncDirectory = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const remoteEntries = await fetchOnlineDirectorDirectory(50);
+      if (!alive || remoteEntries.length === 0) return;
+      const converted: OnlineDirectorDirectoryEntry[] = remoteEntries.map((r) => ({
+        id: r.id,
+        academyName: r.academyName,
+        directorName: r.directorName,
+        directorUsername: 'director',
+        institutionLevel: r.institutionLevel,
+        studentCount: r.studentCount,
+        hasOnlineAccount: true,
+        cloudSchoolId: r.id,
+        updatedAt: Date.now(),
+      }));
+      setOnlineDirectory((prev) => {
+        const byId = new Map<string, OnlineDirectorDirectoryEntry>();
+        prev.forEach((p) => byId.set(p.id, p));
+        converted.forEach((c) => byId.set(c.id, c));
+        const merged = Array.from(byId.values());
+        saveCachedOnlineDirectory(merged);
+        return merged;
+      });
+    };
+    void syncDirectory();
+    window.addEventListener('online', syncDirectory);
+    return () => {
+      alive = false;
+      window.removeEventListener('online', syncDirectory);
+    };
+  }, []);
+
+  // Publish active Online Director campus card into zero-PII directory when signed into Cloud
+  useEffect(() => {
+    if (!isCloudSession || !fb.cloudSchoolId || !fb.cloudSchool) return;
+    const schoolId = fb.cloudSchoolId;
+    const ownerUid = fb.cloudSchool.ownerUid || fb.firebaseUser?.uid || '';
+    const academyTitle = db.securityConfig?.academyName || fb.cloudSchool.academyName || 'SmartCampus Online';
+    const dirName = fb.cloudMember?.name || 'Director';
+    const level = db.securityConfig?.institutionLevel || fb.cloudSchool.institutionLevel || 'all';
+    const studentCount = db.students.length;
+
+    const localEntry = buildOnlineDirectoryEntry(schoolId, db, schoolId);
+    setOnlineDirectory((prev) => {
+      const existing = prev.find((p) => p.id === schoolId);
+      if (
+        existing &&
+        existing.academyName === localEntry.academyName &&
+        existing.studentCount === localEntry.studentCount &&
+        existing.institutionLevel === localEntry.institutionLevel
+      ) {
+        return prev;
+      }
+      const next = [...prev.filter((p) => p.id !== schoolId), localEntry];
+      saveCachedOnlineDirectory(next);
+      return next;
+    });
+
+    const isDirectorOrAdmin = fb.cloudMember?.role === 'director' || fb.cloudMember?.role === 'admin';
+    if (isDirectorOrAdmin && ownerUid) {
+      const t = window.setTimeout(() => {
+        void upsertOnlineDirectorDirectory({
+          schoolId,
+          ownerUid,
+          academyName: academyTitle,
+          directorName: dirName,
+          institutionLevel: level,
+          studentCount,
+        });
+      }, 1500);
+      return () => window.clearTimeout(t);
+    }
+  }, [
+    isCloudSession,
+    fb.cloudSchoolId,
+    fb.cloudSchool,
+    fb.cloudMember,
+    fb.firebaseUser?.uid,
+    db.securityConfig?.academyName,
+    db.securityConfig?.institutionLevel,
+    db.students.length,
+  ]);
 
   const pullSharedDbOnce = useCallback(
     async (forcePull = false): Promise<boolean> => {
@@ -1207,19 +1339,20 @@ export default function App() {
             remoteVersion > serverVersionRef.current);
 
         if (shouldApply) {
+          const ensuredRemote = ensureTwoOfflineDirectors(remoteWorkspaces);
+          const mergedRemoteWorkspaces = ensuredRemote.workspaces;
           serverVersionRef.current = remoteVersion;
-          workspacesRef.current = remoteWorkspaces;
-          setWorkspaces(remoteWorkspaces);
-          localStorage.setItem(WORKSPACES_KEY, JSON.stringify(remoteWorkspaces));
+          workspacesRef.current = mergedRemoteWorkspaces;
+          setWorkspaces(mergedRemoteWorkspaces);
 
           const curWsId = activeWorkspaceIdRef.current;
           const nextWsId =
-            curWsId && remoteWorkspaces[curWsId]
+            curWsId && mergedRemoteWorkspaces[curWsId]
               ? curWsId
-              : (data.activeWorkspaceId && remoteWorkspaces[data.activeWorkspaceId]
+              : (data.activeWorkspaceId && mergedRemoteWorkspaces[data.activeWorkspaceId]
                   ? data.activeWorkspaceId
-                  : Object.keys(remoteWorkspaces)[0]) || '';
-          let nextDb = nextWsId ? remoteWorkspaces[nextWsId] : normalizeAcademyDB(data.db || {});
+                  : Object.keys(mergedRemoteWorkspaces)[0]) || '';
+          let nextDb = nextWsId ? mergedRemoteWorkspaces[nextWsId] : normalizeAcademyDB(data.db || {});
           if (currentUserIdRef.current === 'USR-PREVIEW-ADMIN') {
             const previewAdmin = latestDbRef.current.users.find((u) => u.id === 'USR-PREVIEW-ADMIN');
             if (previewAdmin && !nextDb.users.some((u) => u.id === 'USR-PREVIEW-ADMIN')) {
@@ -1231,7 +1364,7 @@ export default function App() {
           latestDbRef.current = nextDb;
           setActiveWorkspaceId(nextWsId);
           setDb(nextDb);
-          persistWorkspacesToLocalStorage(remoteWorkspaces, nextWsId, nextDb);
+          persistWorkspacesToLocalStorage(mergedRemoteWorkspaces, nextWsId, nextDb);
           const syncedLevel = resolveEffectiveInstitutionLevel(
             nextDb.securityConfig?.institutionLevel,
             null,
@@ -1256,10 +1389,11 @@ export default function App() {
     if (isCloudSession) return;
     void pullSharedDbOnce(false);
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (!isCloudSessionRef.current) {
         void pullSharedDbOnce(false);
       }
-    }, 1500);
+    }, 5000);
 
     const onFocus = () => {
       if (!isCloudSessionRef.current) {
@@ -1299,15 +1433,42 @@ export default function App() {
     const schoolId = fb.cloudSchoolId;
     const member = fb.cloudMember;
     cloudMetaCacheRef.current = new Map();
-    const freshSeed = createSeedDB(new Date(), {
-      directorRegistered: true,
-      emptyRecords: true,
-      academyName: fb.cloudSchool?.academyName || 'SmartCampus',
-      institutionLevel: fb.cloudSchool?.institutionLevel || 'all',
-    });
-    lastCloudSyncedDbRef.current = freshSeed;
-    updateDB(() => freshSeed, { skipRemotePush: true });
-    fbRef.current.setSyncStatus('syncing', 'Connecting live Firestore listeners...');
+
+    // Instant warm start: keep any cached/offline workspace data visible instead of flashing empty
+    const existingLocalWs =
+      workspacesRef.current[schoolId] ||
+      (activeWorkspaceIdRef.current && workspacesRef.current[activeWorkspaceIdRef.current]) ||
+      null;
+    const offlineSeed = existingLocalWs
+      ? {
+          ...existingLocalWs,
+          securityConfig: {
+            ...existingLocalWs.securityConfig,
+            directorRegistered: true,
+            hasOnlineAccount: true,
+            cloudSchoolId: schoolId,
+          },
+        }
+      : createSeedDB(new Date(), {
+          directorRegistered: true,
+          emptyRecords: true,
+          academyName: fb.cloudSchool?.academyName || 'SmartCampus',
+          institutionLevel: fb.cloudSchool?.institutionLevel || 'all',
+        });
+
+    const hasOfflineDataToPush = Boolean(
+      existingLocalWs &&
+        ((existingLocalWs.students || []).length > 0 ||
+          (existingLocalWs.staff || []).length > 0 ||
+          (existingLocalWs.fees || []).length > 0)
+    );
+    let pushedInitialOfflineDiff = false;
+
+    lastCloudSyncedDbRef.current = offlineSeed;
+    activeWorkspaceIdRef.current = schoolId;
+    setActiveWorkspaceId(schoolId);
+    updateDB(() => offlineSeed, { skipRemotePush: true });
+    fbRef.current.setSyncStatus('syncing', 'Syncing online & offline data...');
 
     let pendingPatch: SubscriptionPatch = {};
     let pendingFromServer = false;
@@ -1321,9 +1482,12 @@ export default function App() {
       pendingFromServer = false;
       if (Object.keys(mergedPatch).length === 0) return;
 
+      let mergedForOfflinePush: AcademyDB | null = null;
+      let baselineForOfflinePush: AcademyDB | null = null;
+
       updateDB(
         (prev) => {
-          const next: AcademyDB = {
+          const cloudSnapshot: AcademyDB = {
             ...prev,
             ...(mergedPatch.students ? { students: deduplicateStudentRollNumbers(mergedPatch.students) } : {}),
             ...(mergedPatch.guardians ? { guardians: mergedPatch.guardians } : {}),
@@ -1347,30 +1511,35 @@ export default function App() {
             ...(mergedPatch.members ? { users: mergedPatch.members.map(memberToUserAccount) } : {}),
           };
           if (mergedPatch.school) {
-            next.classes = mergedPatch.school.classes?.length ? mergedPatch.school.classes : prev.classes;
-            next.feeTypes = mergedPatch.school.feeTypes?.length ? mergedPatch.school.feeTypes : prev.feeTypes;
-            next.feeStructureColumns = mergedPatch.school.feeStructureColumns?.length
+            cloudSnapshot.classes = mergedPatch.school.classes?.length ? mergedPatch.school.classes : prev.classes;
+            cloudSnapshot.feeTypes = mergedPatch.school.feeTypes?.length ? mergedPatch.school.feeTypes : prev.feeTypes;
+            cloudSnapshot.feeStructureColumns = mergedPatch.school.feeStructureColumns?.length
               ? mergedPatch.school.feeStructureColumns
               : prev.feeStructureColumns;
-            next.feeStructures = mergedPatch.school.feeStructures || prev.feeStructures;
+            cloudSnapshot.feeStructures = mergedPatch.school.feeStructures || prev.feeStructures;
             if (
               Array.isArray(mergedPatch.school.timetablePeriods) &&
               mergedPatch.school.timetablePeriods.length > 0
             ) {
-              next.timetablePeriods = mergedPatch.school.timetablePeriods;
+              cloudSnapshot.timetablePeriods = mergedPatch.school.timetablePeriods;
             }
             if (mergedPatch.school.customFieldSchemas) {
-              next.customFieldSchemas = mergedPatch.school.customFieldSchemas;
+              cloudSnapshot.customFieldSchemas = mergedPatch.school.customFieldSchemas;
             }
             if (mergedPatch.school.customListOptions) {
-              next.customListOptions = mergedPatch.school.customListOptions;
+              cloudSnapshot.customListOptions = mergedPatch.school.customListOptions;
             }
-            if (mergedPatch.school.dmcConfig) next.dmcConfig = { ...prev.dmcConfig, ...mergedPatch.school.dmcConfig };
+            if (mergedPatch.school.dmcConfig) {
+              cloudSnapshot.dmcConfig = { ...prev.dmcConfig, ...mergedPatch.school.dmcConfig };
+            }
             if (mergedPatch.school.autoSettings) {
-              next.autoSettings = { ...prev.autoSettings, ...mergedPatch.school.autoSettings };
+              cloudSnapshot.autoSettings = { ...prev.autoSettings, ...mergedPatch.school.autoSettings };
             }
-            next.securityConfig = {
+            cloudSnapshot.securityConfig = {
               ...prev.securityConfig,
+              hasOnlineAccount: true,
+              cloudSchoolId: schoolId,
+              lastSyncedAt: Date.now(),
               academyName: mergedPatch.school.academyName || prev.securityConfig.academyName,
               institutionLevel:
                 mergedPatch.school.institutionLevel || prev.securityConfig.institutionLevel,
@@ -1388,14 +1557,50 @@ export default function App() {
                 : {}),
             };
           }
+          // Bidirectional fast merge preserves records added in EITHER offline or online mode
+          const next = mergeDirectorDatabases(prev, cloudSnapshot, {
+            cloudSchoolId: schoolId,
+            preferred: 'online',
+          });
+          if (fromServer && hasOfflineDataToPush && !pushedInitialOfflineDiff) {
+            baselineForOfflinePush = cloudSnapshot;
+            mergedForOfflinePush = next;
+          }
           lastCloudSyncedDbRef.current = next;
           return next;
         },
         { skipRemotePush: true }
       );
+
+      // Push any offline-only records up to Cloud Firestore in the background once after initial sync
+      if (
+        fromServer &&
+        hasOfflineDataToPush &&
+        !pushedInitialOfflineDiff &&
+        mergedForOfflinePush &&
+        baselineForOfflinePush &&
+        fbRef.current.firebaseUser
+      ) {
+        pushedInitialOfflineDiff = true;
+        const actorUid = fbRef.current.firebaseUser.uid;
+        const ownerUid = fbRef.current.cloudSchool?.ownerUid || actorUid;
+        void syncDiffToCloud({
+          schoolId,
+          actorUid,
+          actorName: member.name,
+          role: member.role,
+          ownerUid,
+          prevDb: baselineForOfflinePush,
+          nextDb: mergedForOfflinePush,
+          metaCache: cloudMetaCacheRef.current,
+        }).catch(() => {
+          // Keep offline copy safe; retries on next mutation
+        });
+      }
+
       fbRef.current.setSyncStatus(
         fromServer ? 'synced' : 'offline',
-        fromServer ? 'Synced across all devices' : 'Cached offline — waiting for connection'
+        fromServer ? 'Synced across online & offline' : 'Cached offline — waiting for connection'
       );
     };
 
@@ -2850,32 +3055,40 @@ export default function App() {
 
   // Alert count for bell & multi-workspace summary list
   const alertCount = useMemo(() => getBellAlerts(scopedDb, currentUser).length, [scopedDb, currentUser]);
-  const workspaceSummaries = useMemo<WorkspaceSummary[]>(
-    () =>
-      Object.entries(workspaces).map(([id, wsDb]) => {
-        const dir = wsDb.users.find((u) => u.role === 'director');
-        const govKey = dir?.username ? `${id}::${dir.username.toLowerCase()}` : id;
-        const disabled = Boolean(
-          programmerStatus?.disabledWorkspaceIds?.[id] ||
-            programmerStatus?.disabledWorkspaceIds?.[govKey]
-        );
-        const lockRec =
-          programmerStatus?.lockedWorkspaces?.[id] ||
-          programmerStatus?.lockedWorkspaces?.[govKey];
-        const locked = Boolean(lockRec && lockRec.lockedUntil > Date.now());
-        return {
-          id,
-          academyName: wsDb.securityConfig?.academyName || 'SmartCampus',
-          institutionLevel: wsDb.securityConfig?.institutionLevel || 'all',
-          directorName: dir?.name || 'Director',
-          directorUsername: dir?.username || 'director',
-          studentCount: wsDb.students.length,
-          disabled,
-          locked,
-        };
-      }),
-    [workspaces, programmerStatus]
-  );
+  const workspaceSummaries = useMemo<WorkspaceSummary[]>(() => {
+    const localList: WorkspaceSummary[] = Object.entries(workspaces).map(([id, wsDb]) => {
+      const dir = wsDb.users.find((u) => u.role === 'director');
+      const govKey = dir?.username ? `${id}::${dir.username.toLowerCase()}` : id;
+      const disabled = Boolean(
+        programmerStatus?.disabledWorkspaceIds?.[id] ||
+          programmerStatus?.disabledWorkspaceIds?.[govKey]
+      );
+      const lockRec =
+        programmerStatus?.lockedWorkspaces?.[id] ||
+        programmerStatus?.lockedWorkspaces?.[govKey];
+      const locked = Boolean(lockRec && lockRec.lockedUntil > Date.now());
+      const accountMode = classifyWorkspaceAccountMode(wsDb);
+      return {
+        id,
+        academyName: wsDb.securityConfig?.academyName || 'SmartCampus',
+        institutionLevel: wsDb.securityConfig?.institutionLevel || 'all',
+        directorName: dir?.name || 'Director',
+        directorUsername: dir?.username || 'director',
+        studentCount: wsDb.students.length,
+        disabled,
+        locked,
+        hasOnlineAccount: accountMode === 'online',
+        cloudSchoolId: wsDb.securityConfig?.cloudSchoolId,
+        accountMode,
+      };
+    });
+    return mergeWorkspaceSummariesWithOnlineDirectory(
+      localList,
+      onlineDirectory,
+      programmerStatus?.disabledWorkspaceIds,
+      programmerStatus?.lockedWorkspaces
+    );
+  }, [workspaces, onlineDirectory, programmerStatus]);
 
   const handleSelectBackdrop = useCallback((id: CanvasBackdropId) => {
     setBackdropId(id);
