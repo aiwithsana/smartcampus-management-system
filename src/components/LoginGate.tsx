@@ -143,7 +143,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   onResetDirectorSetup,
 }) => {
   const canManageDirector = Boolean(isDesktopApp);
-  const [authTab, setAuthTab] = useState<'signin' | 'programmer'>('signin');
   const prevDirRegRef = useRef(directorRegistered);
   useEffect(() => {
     prevDirRegRef.current = directorRegistered;
@@ -216,17 +215,10 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
   // Director education level scope filter at sign-in time (All Levels by default)
   const [loginScope, setLoginScope] = useState<InstitutionLevel>('all');
-  const [loginRole, setLoginRole] = useState<'director' | 'teacher' | 'student' | 'staff'>('student');
+  const [loginRole, setLoginRole] = useState<'teacher' | 'student' | 'staff'>('student');
   const [submittingLogin, setSubmittingLogin] = useState(false);
 
   const rolePlaceholderMeta = {
-    director: {
-      title: 'Director / Admin',
-      userLabel: 'Director Username / Email',
-      userPlaceholder: 'Enter your Director username or email',
-      passLabel: 'Director Master Password',
-      passPlaceholder: 'Enter your Director master password',
-    },
     teacher: {
       title: 'Teacher',
       userLabel: 'Teacher Username / Staff ID',
@@ -539,7 +531,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
               <SmartCampusLogo size={40} className="shadow-md" />
               <div>
                 <div className="text-base font-bold tracking-tight text-white">
-                  {authTab === 'programmer' ? 'Programmer Master Governance' : 'SmartCampus'}
+                  SmartCampus
                 </div>
                 <div className="text-xs text-slate-300">Unified Academic Operations · Fast Instant Sign-In</div>
               </div>
@@ -548,20 +540,14 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             <div className="relative overflow-hidden rounded-xl border border-white/15 bg-gradient-to-br from-slate-950/75 via-blue-950/70 to-indigo-950/80 p-5">
               <div className="relative flex flex-col items-center justify-center gap-2.5 text-center">
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-white/10 shadow-lg">
-                  {authTab === 'programmer' ? (
-                    <Terminal className="h-7 w-7 text-indigo-300" />
-                  ) : (
-                    <SmartCampusLogo size={38} />
-                  )}
+                  <SmartCampusLogo size={38} />
                 </div>
                 <div className="space-y-1">
                   <div className="text-sm font-bold text-white">
-                    {authTab === 'programmer' ? 'Multi-Campus Control Tower' : 'SmartCampus Management System'}
+                    SmartCampus Management System
                   </div>
                   <div className="text-[11px] text-slate-300 max-w-xs">
-                    {authTab === 'programmer'
-                      ? 'Centralized oversight across all allowed & restricted Director workspaces.'
-                      : 'Instant startup with zero heavy 3D loading delay on Sign-In.'}
+                    Instant startup with zero heavy 3D loading delay on Sign-In.
                   </div>
                 </div>
               </div>
@@ -569,9 +555,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
             <div className="space-y-3 pt-1">
               <h2 className="text-lg sm:text-xl font-bold leading-snug tracking-tight text-white">
-                {authTab === 'programmer'
-                  ? 'Programmer Governance, Multi-Campus Control & Security.'
-                  : 'Secure role-scoped portals for every member of your campus.'}
+                Secure role-scoped portals for every member of your campus.
               </h2>
               <p className="text-xs leading-relaxed text-slate-200">
                 Students, admissions, attendance, exams, results, 3D virtual campus, and dynamic fee cards stay linked across every table.
@@ -583,7 +567,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <KeyRound className="h-4 w-4 text-blue-300 shrink-0" />
-                  <span>Director creation, 5-day OTP lock &amp; updates controlled solely by Programmer</span>
+                  <span>Role-based access control &amp; secure campus management</span>
                 </div>
               </div>
             </div>
@@ -592,379 +576,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
         {/* Right Form Panel */}
         <div className="flex min-w-0 flex-col justify-center p-4 sm:px-8 sm:py-6 lg:col-span-7">
-          <div className="mb-3.5 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1">
-            <button
-              type="button"
-              data-testid="tab-signin"
-              onClick={() => {
-                setAuthTab('signin');
-                setError('');
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all ${
-                authTab === 'signin'
-                  ? 'bg-white text-blue-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Lock className="h-3.5 w-3.5" />
-              Sign In
-            </button>
-            <button
-              type="button"
-              data-testid="tab-programmer"
-              onClick={() => {
-                setAuthTab('programmer');
-                setError('');
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all ${
-                authTab === 'programmer'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              Programmer
-            </button>
-          </div>
-
-          {authTab === 'programmer' ? (
-            !programmerStatus?.initialized ? (
-              <form onSubmit={handleProgrammerSetupSubmit} className="space-y-3.5" data-testid="programmer-setup-form">
-                <div>
-                  <div className="text-xs font-semibold text-indigo-700">
-                    First-Time Software Owner Registration · Binds Owner Device
-                  </div>
-                  <h1 id="auth-heading" className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-                    Create Programmer Master Account
-                  </h1>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Only this account can create Director logins, approve/block Directors, resolve 5-day Director password OTP locks, and publish updates.
-                  </p>
-                </div>
-
-                {error && (
-                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
-                    {error}
-                  </div>
-                )}
-                {notice && (
-                  <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-                    {notice}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="progName" className="mb-1 block text-xs font-semibold text-slate-700">
-                      Programmer Full Name *
-                    </label>
-                    <SmartInput
-                      id="progName"
-                      value={progSetupName}
-                      onChange={(e) => setProgSetupName(e.target.value)}
-                      required
-                      placeholder="e.g. Sanaullah"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="progUser" className="mb-1 block text-xs font-semibold text-slate-700">
-                      Programmer Username *
-                    </label>
-                    <SmartInput
-                      id="progUser"
-                      value={progSetupUser}
-                      onChange={(e) => setProgSetupUser(e.target.value)}
-                      required
-                      placeholder="e.g. programmer"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="progPhone" className="mb-1 block text-xs font-semibold text-slate-700">
-                      WhatsApp / Alert Phone Number *
-                    </label>
-                    <SmartInput
-                      id="progPhone"
-                      type="tel"
-                      value={progSetupPhone}
-                      onChange={(e) => setProgSetupPhone(e.target.value)}
-                      required
-                      placeholder="e.g. 03001234567"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="progNtfy" className="mb-1 block text-xs font-semibold text-slate-700">
-                      Free ntfy Push Topic <span className="font-normal text-slate-400">(optional)</span>
-                    </label>
-                    <SmartInput
-                      id="progNtfy"
-                      value={progSetupNtfy}
-                      onChange={(e) => setProgSetupNtfy(e.target.value)}
-                      placeholder="e.g. bfa-prog-alerts-99"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
-                    />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label htmlFor="progPass" className="text-xs font-semibold text-slate-700">
-                        Master Password *
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const gen = generateStrongPassword(12);
-                          setProgSetupPass(gen);
-                          setProgSetupConfirm(gen);
-                        }}
-                        className="text-[11px] font-semibold text-blue-700 hover:underline"
-                      >
-                        Suggest Strong
-                      </button>
-                    </div>
-                    <SecretPasswordInput
-                      id="progPass"
-                      value={progSetupPass}
-                      onChange={(e) => setProgSetupPass(e.target.value)}
-                      required
-                      placeholder="Min 8 chars, letters + numbers"
-                      toggleLabelPrefix="Programmer password"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="progConfirm" className="mb-1 block text-xs font-semibold text-slate-700">
-                      Confirm Password *
-                    </label>
-                    <SecretPasswordInput
-                      id="progConfirm"
-                      value={progSetupConfirm}
-                      onChange={(e) => setProgSetupConfirm(e.target.value)}
-                      required
-                      placeholder="Re-enter password"
-                      toggleLabelPrefix="confirm password"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {progSetupPass && (
-                  <div className="flex items-center gap-1.5">
-                    {[1, 2, 3, 4].map((lvl) => (
-                      <div
-                        key={lvl}
-                        className={`h-1.5 flex-1 rounded-full ${
-                          strength.score >= lvl ? strengthColors[strength.score] : 'bg-slate-200'
-                        }`}
-                      />
-                    ))}
-                    <span className="w-16 text-right text-[11px] font-semibold text-slate-600">{strength.label}</span>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                  <span className="text-slate-700">
-                    {progSetupBio ? `Fingerprint enrolled (${progSetupBio.method})` : 'Optional: Enroll Owner Fingerprint'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await enrollStrictBiometricProfile({
-                        entityType: 'director',
-                        entityId: `PROG-${progSetupUser.trim().toLowerCase() || 'master'}`,
-                        displayName: progSetupName.trim() || 'Programmer',
-                        roleLabel: 'Programmer',
-                      });
-                      setProgSetupBio(res.profile);
-                      setNotice(res.message);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
-                  >
-                    <Fingerprint className="h-3.5 w-3.5" />
-                    {progSetupBio ? 'Re-Enroll Fingerprint' : 'Enroll Fingerprint'}
-                  </button>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={progBusy}
-                  data-testid="programmer-setup-submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-slate-300"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  {progBusy ? 'Initializing Owner Device...' : 'Create Programmer Account & Bind This Device'}
-                </button>
-              </form>
-            ) : !programmerStatus.isAuthorizedDevice ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-5 space-y-3.5" data-testid="programmer-non-owner-locked">
-                <div className="flex items-center gap-2 text-base font-bold text-amber-950">
-                  <Lock className="h-5 w-5 text-amber-700 shrink-0" />
-                  Verify Owner Identity to Unlock Programmer Console
-                </div>
-                <p className="text-xs leading-relaxed text-amber-900">
-                  Verify your owner Google email <strong>{programmerStatus.ownerEmailRequired || PROGRAMMER_OWNER_EMAIL}</strong> and your Programmer Master Password once (common after reinstalling or switching PCs). After verification, you can enter the Programmer Console using your Programmer password on any device.
-                </p>
-
-                {error && (
-                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
-                    {error}
-                  </div>
-                )}
-
-                <div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-indigo-950">Step 1: Verify Owner Google Account</span>
-                    {fb.firebaseUser &&
-                    fb.emailVerified &&
-                    (fb.firebaseUser.email || '').trim().toLowerCase() ===
-                      (programmerStatus.ownerEmailRequired || PROGRAMMER_OWNER_EMAIL).trim().toLowerCase() ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
-                        <Check className="h-3.5 w-3.5" />
-                        Verified: {fb.firebaseUser.email}
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-amber-700">Required</span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="programmer-verify-google-btn"
-                    onClick={async () => {
-                      setError('');
-                      try {
-                        await fb.signInWithGoogle();
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    {fb.firebaseUser?.email
-                      ? `Signed in: ${fb.firebaseUser.email} (Switch Google)`
-                      : `Verify Google (${programmerStatus.ownerEmailRequired || PROGRAMMER_OWNER_EMAIL})`}
-                  </button>
-                </div>
-
-                <form onSubmit={handleProgrammerRemoteUnlock} className="space-y-3" data-testid="programmer-remote-unlock-form">
-                  <div>
-                    <label htmlFor="progRemotePass" className="mb-1 block text-xs font-semibold text-amber-950">
-                      Step 2: Programmer Master Password *
-                    </label>
-                    <SecretPasswordInput
-                      id="progRemotePass"
-                      value={progLoginPass}
-                      onChange={(e) => setProgLoginPass(e.target.value)}
-                      required
-                      placeholder="Enter your Programmer Master Password"
-                      toggleLabelPrefix="Programmer password"
-                      className="w-full rounded-lg border border-amber-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-xs text-amber-950 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={progAuthorizeDevice}
-                      onChange={(e) => setProgAuthorizeDevice(e.target.checked)}
-                      className="rounded border-amber-400"
-                    />
-                    Enable Programmer password sign-in on any device after email verification
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={progBusy}
-                    data-testid="programmer-remote-unlock-submit"
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-slate-300"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    {progBusy ? 'Verifying...' : 'Unlock Programmer Console'}
-                  </button>
-                </form>
-
-                <div className="font-mono-num text-[11px] text-amber-800">
-                  Current Device ID: {deviceId}
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleProgrammerLoginSubmit} className="space-y-3.5" data-testid="programmer-login-form">
-                <div>
-                  <div className="text-xs font-semibold text-indigo-700">
-                    {programmerStatus.allowAnyDevicePasswordLogin
-                      ? 'Email Verified · Programmer Password Enabled on Any Device'
-                      : `Authorized Owner Device · ${programmerStatus.ownerDeviceLabel || deviceId.slice(0, 12)}`}
-                  </div>
-                  <h1 id="auth-heading" className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-                    Programmer Console Sign In
-                  </h1>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Access Director creation, access toggles, 5-day OTP requests, global finances, and update releases.
-                  </p>
-                </div>
-
-                {error && (
-                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
-                    {error}
-                  </div>
-                )}
-                {notice && (
-                  <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-                    {notice}
-                  </div>
-                )}
-
-                <div>
-                  <label htmlFor="progLoginUser" className="mb-1 block text-xs font-semibold text-slate-700">
-                    Programmer Username
-                  </label>
-                  <SmartInput
-                    id="progLoginUser"
-                    value={progLoginUser}
-                    onChange={(e) => setProgLoginUser(e.target.value)}
-                    required
-                    placeholder="Enter Programmer username"
-                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono-num"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="progLoginPass" className="mb-1 block text-xs font-semibold text-slate-700">
-                    Programmer Master Password
-                  </label>
-                  <SecretPasswordInput
-                    id="progLoginPass"
-                    value={progLoginPass}
-                    onChange={(e) => setProgLoginPass(e.target.value)}
-                    required
-                    placeholder="Enter Programmer password"
-                    toggleLabelPrefix="Programmer password"
-                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={progBusy}
-                  data-testid="programmer-login-submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-slate-300"
-                >
-                  <Terminal className="h-4 w-4" />
-                  {progBusy ? 'Verifying...' : 'Enter Programmer Console'}
-                </button>
-
-                {programmerStatus.hasBiometric && programmerStatus.biometricProfile && (
-                  <button
-                    type="button"
-                    disabled={progBusy}
-                    onClick={() => void handleProgrammerBiometricLogin()}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
-                  >
-                    <Fingerprint className="h-4 w-4" />
-                    Sign In with Programmer Fingerprint
-                  </button>
-                )}
-              </form>
-            )
-          ) : (
-            <form onSubmit={handleLoginSubmit} className="space-y-3">
+          <form onSubmit={handleLoginSubmit} className="space-y-3">
               <div>
                 <div className="text-xs font-semibold text-blue-700">
                   {academyName && !/^(bright future academy|bfa academy|smartcampus|smartcampus management system)$/i.test(academyName.trim())
@@ -1118,7 +730,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
               {workspaces.length === 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                  No Director account created yet. Open the <strong>Programmer</strong> tab above on the owner device to create a Director account, or click <strong>Restore Backup</strong> below.
+                  No campus workspace available yet. Contact your administrator or click <strong>Restore Backup</strong> below.
                 </div>
               )}
 
@@ -1151,14 +763,13 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                   <span className="text-xs font-semibold text-slate-700">Select Login Role</span>
                   <span className="text-[11px] font-medium text-blue-700 capitalize">{loginRole} Portal</span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="radiogroup" aria-label="Sign in role selector">
-                  {(['student', 'teacher', 'staff', 'director'] as const).map((r) => {
+                <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Sign in role selector">
+                  {(['student', 'teacher', 'staff'] as const).map((r) => {
                     const sel = loginRole === r;
                     const meta = {
                       student: { label: 'Student', desc: 'Roll No / Portal' },
                       teacher: { label: 'Teacher', desc: 'Staff ID / Portal' },
                       staff: { label: 'Staff', desc: 'Accountant / Guard' },
-                      director: { label: 'Director', desc: 'Master / Admin' },
                     }[r];
                     return (
                       <button
@@ -1364,7 +975,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
               <div className="border-t border-slate-100 pt-3 space-y-2">
                 <div className="text-[11px] text-slate-500">
-                  Protected by salted key stretching, biometric device locks &amp; Programmer oversight · $0 free lifetime across desktop apps &amp; browsers.
+                  Protected by salted key stretching &amp; biometric device locks · $0 free lifetime across desktop apps &amp; browsers.
                 </div>
 
                 {showHelp && (
@@ -1769,7 +1380,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                 )}
               </div>
             </form>
-          )}
 
         </div>
       </div>
