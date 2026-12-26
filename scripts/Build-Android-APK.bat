@@ -27,7 +27,7 @@ if errorlevel 1 (
 
 if not exist "node_modules\@capacitor\android" (
   echo [2/4] Installing Capacitor Android tools (one-time setup)...
-  call npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+  call npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
   if errorlevel 1 (
     echo [ERROR] Failed to install Capacitor packages. Check your internet connection.
     pause

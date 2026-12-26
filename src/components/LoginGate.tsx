@@ -216,7 +216,39 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
   // Director education level scope filter at sign-in time (All Levels by default)
   const [loginScope, setLoginScope] = useState<InstitutionLevel>('all');
+  const [loginRole, setLoginRole] = useState<'director' | 'teacher' | 'student' | 'staff'>('student');
   const [submittingLogin, setSubmittingLogin] = useState(false);
+
+  const rolePlaceholderMeta = {
+    director: {
+      title: 'Director / Admin',
+      userLabel: 'Director Username / Email',
+      userPlaceholder: 'Enter your Director username or email',
+      passLabel: 'Director Master Password',
+      passPlaceholder: 'Enter your Director master password',
+    },
+    teacher: {
+      title: 'Teacher',
+      userLabel: 'Teacher Username / Staff ID',
+      userPlaceholder: 'Enter your teacher username or staff ID',
+      passLabel: 'Teacher Portal Password',
+      passPlaceholder: 'Enter your teacher portal password',
+    },
+    student: {
+      title: 'Student',
+      userLabel: 'Student Username / Roll No',
+      userPlaceholder: 'Enter your student roll number or username',
+      passLabel: 'Student Portal Password',
+      passPlaceholder: 'Enter your student portal password',
+    },
+    staff: {
+      title: 'Staff / Accountant',
+      userLabel: 'Staff Username',
+      userPlaceholder: 'Enter your staff username',
+      passLabel: 'Staff Password',
+      passPlaceholder: 'Enter your staff password',
+    },
+  }[loginRole];
 
   // When changing the login level filter, auto-select the first matching director workspace
   const filteredLevelWorkspaces = filterWorkspacesByLevelAndQuery(workspaces, loginScope, workspaceQuery);
@@ -1115,8 +1147,46 @@ export const LoginGate: React.FC<LoginGateProps> = ({
               )}
 
               <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">Select Login Role</span>
+                  <span className="text-[11px] font-medium text-blue-700 capitalize">{loginRole} Portal</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="radiogroup" aria-label="Sign in role selector">
+                  {(['student', 'teacher', 'staff', 'director'] as const).map((r) => {
+                    const sel = loginRole === r;
+                    const meta = {
+                      student: { label: 'Student', desc: 'Roll No / Portal' },
+                      teacher: { label: 'Teacher', desc: 'Staff ID / Portal' },
+                      staff: { label: 'Staff', desc: 'Accountant / Guard' },
+                      director: { label: 'Director', desc: 'Master / Admin' },
+                    }[r];
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        role="radio"
+                        aria-checked={sel}
+                        onClick={() => {
+                          setLoginRole(r);
+                          setError('');
+                        }}
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-all ${
+                          sel
+                            ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600/30'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight">{meta.label}</div>
+                        <div className="mt-0.5 text-[10px] leading-tight text-slate-500 truncate">{meta.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label htmlFor="loginUser" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Username
+                  {rolePlaceholderMeta.userLabel}
                 </label>
                 <SmartInput
                   id="loginUser"
@@ -1124,7 +1194,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Enter your username"
+                  placeholder={rolePlaceholderMeta.userPlaceholder}
                   required
                   autoFocus
                   disabled={remainingLockSec > 0}
@@ -1134,7 +1204,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
 
               <div>
                 <label htmlFor="loginPass" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Password
+                  {rolePlaceholderMeta.passLabel}
                 </label>
                 <div className="relative">
                   <input
@@ -1143,7 +1213,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
+                    placeholder={rolePlaceholderMeta.passPlaceholder}
                     required
                     disabled={remainingLockSec > 0}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-100"
@@ -1701,455 +1771,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             </form>
           )}
 
-          {/* Central Cloud Database Access (Firebase · $0 Free Spark Tier) — placed at the end for clean instant sign-in */}
-          {(authTab === 'signin' || Boolean(fb.firebaseUser)) && (() => {
-            const cloudHint = getCloudLoginStepHint({
-              hasUser: Boolean(fb.firebaseUser),
-              emailVerified: fb.emailVerified,
-              hasMember: Boolean(fb.cloudMember),
-              isBootstrapAdmin: fb.isBootstrapAdminEmail,
-              pendingInvitesCount: fb.pendingInvites.length,
-              bootstrapEmail: BOOTSTRAP_ADMIN_EMAIL,
-            });
-            return (
-          <div
-            data-testid="cloud-auth-panel"
-            className="mt-4 rounded-xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/75 via-white to-blue-50/75 p-3.5 text-xs space-y-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-slate-900">
-                <Cloud className="h-4 w-4 text-indigo-600 shrink-0" />
-                <span>Central Cloud Multi-User Login</span>
-                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
-                  {cloudHint.stepBadge}
-                </span>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  fb.connectionState === 'connected'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : fb.connectionState === 'offline'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {fb.connectionState === 'offline' ? (
-                  <CloudOff className="h-3 w-3" />
-                ) : (
-                  <Sparkles className="h-3 w-3" />
-                )}
-                {fb.connectionState === 'connected'
-                  ? 'Firebase Cloud Ready · $0 Free'
-                  : fb.connectionState === 'offline'
-                  ? 'Offline Cache Mode'
-                  : fb.connectionState === 'checking'
-                  ? 'Checking Cloud...'
-                  : 'Cloud Auth Mode'}
-              </span>
-            </div>
-
-            {(() => {
-              const localhostSwitchUrl =
-                typeof window !== 'undefined' ? buildLocalhostOriginUrl(window.location.href) : null;
-              const loopbackIpSwitchUrl =
-                typeof window !== 'undefined' ? buildLoopbackIpOriginUrl(window.location.href) : null;
-              const currentHostname =
-                typeof window !== 'undefined' ? window.location.hostname || window.location.origin : '';
-              const showDomainHelp =
-                cloudError.toLowerCase().includes('authorized domains') ||
-                cloudError.toLowerCase().includes('unauthorized-domain');
-              const altLoopbackUrl = loopbackIpSwitchUrl || localhostSwitchUrl;
-              const altLoopbackLabel = loopbackIpSwitchUrl ? 'Switch to 127.0.0.1' : 'Switch to localhost';
-              return (
-                <>
-                  {cloudError && (
-                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700 space-y-2">
-                      <div>{cloudError}</div>
-                      {showDomainHelp && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5 font-normal">
-                          {altLoopbackUrl && (
-                            <button
-                              type="button"
-                              data-testid="switch-loopback-domain-btn"
-                              onClick={() => window.location.replace(altLoopbackUrl)}
-                              className="rounded border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-100"
-                            >
-                              {altLoopbackLabel}
-                            </button>
-                          )}
-                          {currentHostname && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(currentHostname);
-                                setCloudInfo(`Copied "${currentHostname}" — add it in Firebase Console Authorized domains.`);
-                              }}
-                              className="rounded border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100"
-                            >
-                              Copy Domain ({currentHostname})
-                            </button>
-                          )}
-                          <a
-                            href={FIREBASE_CONSOLE_AUTH_SETTINGS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="rounded bg-red-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-800"
-                          >
-                            Open Firebase Authorized Domains
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-            {cloudInfo && (
-              <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
-                {cloudInfo}
-              </div>
-            )}
-
-            {!fb.firebaseUser ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={cloudBusy}
-                    data-testid="cloud-google-signin-btn"
-                    onClick={async () => {
-                      setCloudError('');
-                      setCloudInfo('');
-                      setCloudBusy(true);
-                      try {
-                        await fb.signInWithGoogle();
-                      } catch (err) {
-                        setCloudError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-                      } finally {
-                        setCloudBusy(false);
-                      }
-                    }}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-xs transition-colors hover:bg-indigo-50 disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <Cloud className="h-3.5 w-3.5 text-indigo-600" />
-                    {cloudBusy ? 'Connecting...' : 'Sign In with Google (Cloud)'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="cloud-email-toggle-btn"
-                    onClick={() => {
-                      setShowCloudEmailForm((v) => !v);
-                      setCloudError('');
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    {showCloudEmailForm ? 'Hide Email Login' : 'Staff Email Login'}
-                  </button>
-                </div>
-
-                {showCloudEmailForm && (
-                  <div className="rounded-lg border border-indigo-100 bg-white p-2.5 space-y-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <input
-                        type="email"
-                        value={cloudEmail}
-                        onChange={(e) => setCloudEmail(e.target.value)}
-                        placeholder="Staff Email (e.g. teacher@school.org)"
-                        aria-label="Cloud staff email"
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-600 focus:outline-none"
-                      />
-                      <SecretPasswordInput
-                        value={cloudPassword}
-                        onChange={(e) => setCloudPassword(e.target.value)}
-                        placeholder="Cloud Password"
-                        aria-label="Cloud staff password"
-                        toggleLabelPrefix="cloud password"
-                        autoComplete="current-password"
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-600 focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        disabled={cloudBusy}
-                        onClick={async () => {
-                          if (!cloudEmail.trim() || !cloudPassword) {
-                            setCloudError('Enter both cloud email and password.');
-                            return;
-                          }
-                          setCloudError('');
-                          setCloudInfo('');
-                          setCloudBusy(true);
-                          try {
-                            await fb.signInWithEmail(cloudEmail, cloudPassword);
-                          } catch (err) {
-                            setCloudError(err instanceof Error ? err.message : 'Cloud Email Sign-In failed.');
-                          } finally {
-                            setCloudBusy(false);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-                      >
-                        <Lock className="h-3 w-3" /> Sign In to Cloud
-                      </button>
-                      <button
-                        type="button"
-                        disabled={cloudBusy}
-                        onClick={async () => {
-                          if (!cloudEmail.trim()) {
-                            setCloudError('Enter your email address first to send a reset link.');
-                            return;
-                          }
-                          setCloudError('');
-                          setCloudInfo('');
-                          setCloudBusy(true);
-                          try {
-                            await fb.sendPasswordReset(cloudEmail);
-                            setCloudInfo(`Password reset link sent to ${cloudEmail.trim()}.`);
-                          } catch (err) {
-                            setCloudError(err instanceof Error ? err.message : 'Failed to send password reset email.');
-                          } finally {
-                            setCloudBusy(false);
-                          }
-                        }}
-                        className="text-[11px] font-semibold text-indigo-700 hover:underline"
-                      >
-                        Forgot Cloud Password?
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  data-testid="cloud-step-guide"
-                  className="rounded-lg border border-indigo-100 bg-white/90 px-2.5 py-2 text-[11px] leading-snug text-slate-700 space-y-1"
-                >
-                  <div>
-                    <strong className="text-indigo-900">How to Log In to Cloud:</strong> {cloudHint.summary}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    $0 Free Spark Tier (50k reads / 20k writes daily limit; free allowances are not guaranteed permanently).
-                  </div>
-                </div>
-              </div>
-            ) : !fb.emailVerified ? (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-amber-950">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
-                  Email Verification Required ({fb.firebaseUser.email})
-                </div>
-                <p className="text-[11px] text-amber-900">
-                  Security rules block cloud data access until your email address is verified. Check your inbox, click the verification link, then click Refresh Status.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={cloudBusy}
-                    onClick={async () => {
-                      setCloudBusy(true);
-                      setCloudError('');
-                      try {
-                        await fb.resendVerificationEmail();
-                        setCloudInfo(`Verification email sent to ${fb.firebaseUser?.email}.`);
-                      } catch (err) {
-                        setCloudError(err instanceof Error ? err.message : 'Failed sending email.');
-                      } finally {
-                        setCloudBusy(false);
-                      }
-                    }}
-                    className="rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-800"
-                  >
-                    Resend Verification Email
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cloudBusy}
-                    onClick={async () => {
-                      setCloudBusy(true);
-                      setCloudError('');
-                      try {
-                        const verified = await fb.refreshEmailVerification();
-                        if (!verified) setCloudError('Still pending verification — open the link in your inbox first.');
-                      } catch (err) {
-                        setCloudError(err instanceof Error ? err.message : 'Verification check failed.');
-                      } finally {
-                        setCloudBusy(false);
-                      }
-                    }}
-                    className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-                  >
-                    I Have Verified — Refresh
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void fb.signOutCloud()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <LogOut className="h-3 w-3" /> Sign Out
-                  </button>
-                </div>
-              </div>
-            ) : fb.stateLoading ? (
-              <div className="py-2 text-[11px] font-semibold text-indigo-700">
-                Checking cloud school membership &amp; invitations...
-              </div>
-            ) : fb.pendingInvites.length > 0 && !fb.cloudMember ? (
-              <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 space-y-2 text-emerald-950">
-                <div className="font-bold">Campus Invitation Ready to Claim</div>
-                {fb.pendingInvites.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-900">
-                        {inv.name} · {ROLE_LABELS[inv.role]}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        School ID: {inv.schoolId} · {inv.email}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={cloudBusy}
-                      onClick={async () => {
-                        setCloudBusy(true);
-                        setCloudError('');
-                        try {
-                          await fb.claimInvite(inv);
-                        } catch (err) {
-                          setCloudError(err instanceof Error ? err.message : 'Failed claiming invite.');
-                        } finally {
-                          setCloudBusy(false);
-                        }
-                      }}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
-                    >
-                      Join Cloud Campus
-                    </button>
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => void fb.signOutCloud()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                >
-                  <LogOut className="h-3 w-3" /> Sign Out
-                </button>
-              </div>
-            ) : !fb.cloudMember ? (
-              fb.isBootstrapAdminEmail ? (
-                <div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2.5">
-                  <div className="font-bold text-indigo-950">
-                    Initialize Central Cloud School ({fb.firebaseUser.email})
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <input
-                      type="text"
-                      value={bootAcademyName}
-                      onChange={(e) => setBootAcademyName(e.target.value)}
-                      placeholder="School / Academy Name"
-                      aria-label="Cloud School Name"
-                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={bootAdminName}
-                      onChange={(e) => setBootAdminName(e.target.value)}
-                      placeholder="Admin Display Name"
-                      aria-label="Cloud Admin Name"
-                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <select
-                      value={bootLevel}
-                      onChange={(e) => setBootLevel(e.target.value as InstitutionLevel)}
-                      aria-label="Cloud Education Level"
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    >
-                      {(['all', 'school', 'college', 'university'] as InstitutionLevel[]).map((lvl) => (
-                        <option key={lvl} value={lvl}>
-                          {INSTITUTION_LEVEL_META[lvl].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={cloudBusy}
-                      onClick={async () => {
-                        setCloudBusy(true);
-                        setCloudError('');
-                        try {
-                          await fb.bootstrapSchool({
-                            academyName: bootAcademyName,
-                            adminName: bootAdminName || fb.firebaseUser?.displayName || 'System Admin',
-                            institutionLevel: bootLevel,
-                          });
-                        } catch (err) {
-                          setCloudError(err instanceof Error ? err.message : 'Failed initializing cloud school.');
-                        } finally {
-                          setCloudBusy(false);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      {cloudBusy ? 'Provisioning...' : 'Create Central Cloud School & Enter'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void fb.signOutCloud()}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"
-                    >
-                      <LogOut className="h-3 w-3" /> Sign Out
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-slate-700">
-                  <div className="font-semibold text-slate-900">
-                    No Active Cloud Membership for {fb.firebaseUser.email}
-                  </div>
-                  <p className="text-[11px]">
-                    Public self-registration is disabled for security. Ask your School Admin to add an invitation for your exact email inside <strong>Users &amp; Access</strong>, then click Refresh.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void fb.refreshCloudState()}
-                      className="rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white"
-                    >
-                      Refresh Check
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void fb.signOutCloud()}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                    >
-                      <LogOut className="h-3 w-3" /> Sign Out
-                    </button>
-                  </div>
-                </div>
-              )
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-950">
-                <span>
-                  Connected as <strong>{fb.cloudMember.name}</strong> ({ROLE_LABELS[fb.cloudMember.role]}) — loading central database...
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void fb.signOutCloud()}
-                  className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-900"
-                >
-                  <LogOut className="h-3 w-3" /> Sign Out
-                </button>
-              </div>
-            )}
-          </div>
-            );
-          })()}
         </div>
       </div>
     </div>
