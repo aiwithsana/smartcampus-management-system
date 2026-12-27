@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Copy,
   Download,
   Eye,
@@ -54,6 +56,14 @@ import {
   DEFAULT_AI_STUDIO_SOURCE_URL,
   normalizeAiStudioSourceUrls,
 } from '../utils/multiChatUpdates';
+import { fetchOnlineDirectorDirectoryWithStatus } from '../utils/cloudSync';
+import {
+  loadCachedOnlineDirectory,
+  reconcileProgrammerDirectorDirectory,
+  saveCachedOnlineDirectory,
+  type DirectorAccountMode,
+  type OnlineDirectorDirectoryEntry,
+} from '../utils/directorSync';
 
 interface ProgrammerSectionProps {
   programmerToken: string;
@@ -398,9 +408,53 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
   const [deleteError, setDeleteError] = useState('');
   const [updatingLevelWsId, setUpdatingLevelWsId] = useState<string>('');
   const [togglingUpdatesWsId, setTogglingUpdatesWsId] = useState<string>('');
+  const [onlineDirectory, setOnlineDirectory] = useState<OnlineDirectorDirectoryEntry[]>(() =>
+    loadCachedOnlineDirectory()
+  );
+  const [dirModeFilter, setDirModeFilter] = useState<DirectorAccountMode>('all');
+  const [dirSyncLoading, setDirSyncLoading] = useState(false);
+  const [dirSyncStatusMsg, setDirSyncStatusMsg] = useState('');
 
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
+
+  const refreshAppDirectory = useCallback(async () => {
+    setDirSyncLoading(true);
+    try {
+      const result = await fetchOnlineDirectorDirectoryWithStatus(100);
+      if (result.ok) {
+        const converted: OnlineDirectorDirectoryEntry[] = result.entries.map((r) => ({
+          id: r.id,
+          academyName: r.academyName,
+          directorName: r.directorName,
+          directorUsername: 'director',
+          institutionLevel: r.institutionLevel,
+          studentCount: r.studentCount,
+          hasOnlineAccount: true,
+          cloudSchoolId: r.id,
+          updatedAt:
+            typeof r.updatedAt === 'number'
+              ? r.updatedAt
+              : r.updatedAt &&
+                typeof r.updatedAt === 'object' &&
+                typeof (r.updatedAt as { toMillis?: () => number }).toMillis === 'function'
+              ? Number((r.updatedAt as { toMillis: () => number }).toMillis()) || Date.now()
+              : Date.now(),
+        }));
+        setOnlineDirectory(converted);
+        saveCachedOnlineDirectory(converted);
+        setDirSyncStatusMsg(
+          `Synced ${converted.length} online director${converted.length === 1 ? '' : 's'} from App Directory.`
+        );
+      } else {
+        setDirSyncStatusMsg(result.error || 'Could not reach Cloud App Directory. Showing cached status.');
+      }
+    } catch {
+      setDirSyncStatusMsg('Could not reach Cloud App Directory. Showing cached status.');
+    } finally {
+      setDirSyncLoading(false);
+    }
+  }, []);
 
   const loadConsole = useCallback(async () => {
     if (!programmerToken) return;
@@ -444,7 +498,8 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
 
   useEffect(() => {
     void loadConsole();
-  }, [loadConsole]);
+    void refreshAppDirectory();
+  }, [loadConsole, refreshAppDirectory]);
 
   // Auto-select the first Director campus so KPIs show only the selected Director by default
   useEffect(() => {
@@ -1231,14 +1286,14 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
 
   const pendingTickets = tickets.filter((t) => t.status === 'pending');
   const campuses = analytics?.campuses || [];
-  const filteredCampuses = directorSearch.trim()
-    ? campuses.filter((c) =>
-        [c.academyName, c.directorName, c.directorUsername, c.institutionLevel, c.workspaceId]
-          .join(' ')
-          .toLowerCase()
-          .includes(directorSearch.trim().toLowerCase())
-      )
-    : campuses;
+  const reconciledDirectory = reconcileProgrammerDirectorDirectory({
+    campuses,
+    onlineDirectory,
+    filter: dirModeFilter,
+    search: directorSearch,
+  });
+  const visibleDirectorCount =
+    reconciledDirectory.rows.length + reconciledDirectory.cloudOnlyEntries.length;
   const selectedCampus =
     selectedDirectorWsId && selectedDirectorWsId !== '__all__'
       ? campuses.find((c) => c.workspaceId === selectedDirectorWsId) || null
@@ -1848,11 +1903,73 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
         {/* Director Directory & Access Control */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <Users className="h-4 w-4 text-blue-600" />
-              Director Directory, Login &amp; Update Permission Control
+            <div>
+              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <Users className="h-4 w-4 text-blue-600" />
+                Director Directory, Login &amp; Update Permission Control
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                  <Cloud className="h-3 w-3" />
+                  {reconciledDirectory.onlineCount} Online in App Directory
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                  <CloudOff className="h-3 w-3" />
+                  {reconciledDirectory.offlineCount} Offline (Local Only)
+                </span>
+                {reconciledDirectory.cloudOnlyCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+                    {reconciledDirectory.cloudOnlyCount} Cloud-Only Online
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+                role="group"
+                aria-label="Filter directors by App Directory status"
+              >
+                {(
+                  [
+                    { mode: 'all' as const, label: 'All', count: reconciledDirectory.totalCount },
+                    { mode: 'online' as const, label: 'Online', count: reconciledDirectory.onlineCount },
+                    { mode: 'offline' as const, label: 'Offline', count: reconciledDirectory.offlineCount },
+                  ]
+                ).map((item) => {
+                  const active = dirModeFilter === item.mode;
+                  return (
+                    <button
+                      key={item.mode}
+                      type="button"
+                      data-testid={`prog-dir-filter-${item.mode}`}
+                      onClick={() => setDirModeFilter(item.mode)}
+                      className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? item.mode === 'online'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : item.mode === 'offline'
+                            ? 'bg-slate-700 text-white shadow-xs'
+                            : 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {item.label} ({item.count})
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                data-testid="prog-refresh-app-dir-btn"
+                disabled={dirSyncLoading}
+                onClick={() => void refreshAppDirectory()}
+                title="Refresh Online & Offline App Directory status from Cloud"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`h-3 w-3 ${dirSyncLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                 <input
@@ -1860,23 +1977,27 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
                   value={directorSearch}
                   onChange={(e) => setDirectorSearch(e.target.value)}
                   placeholder="Search directors..."
-                  className="w-40 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
+                  className="w-36 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
               <span className="font-mono-num text-xs text-slate-500">
-                {filteredCampuses.length}/{campuses.length}
+                {visibleDirectorCount}/{reconciledDirectory.totalCount}
               </span>
             </div>
           </div>
+          {dirSyncStatusMsg && (
+            <div className="text-[11px] text-slate-500">{dirSyncStatusMsg}</div>
+          )}
           <div className="rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-            <strong>Separate Controls:</strong> <strong>Login</strong> (Allowed / Blocked) controls sign-in only.
-            When <strong>Updates</strong> is <strong>Blocked</strong> (default on new broadcasts), Directors must enter the Programmer Password unless you click <strong>Updates: Blocked</strong> to switch it to <strong>Updates: Allowed ✓</strong> so that Director can accept updates using their own Director login password.
+            <strong>App Directory Status:</strong> <strong>Online</strong> directors appear in the mobile app&rsquo;s <strong>Online</strong> tab even when this desktop app is closed. <strong>Offline</strong> directors exist only locally on this computer.{' '}
+            <strong>Login</strong> controls sign-in only, and <strong>Updates</strong> controls whether a Director can install updates with their own password.
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Academy &amp; Director</th>
+                  <th className="px-3 py-2 font-semibold">App Directory</th>
                   <th className="px-3 py-2 font-semibold">Level</th>
                   <th className="px-3 py-2 font-semibold">Students</th>
                   <th className="px-3 py-2 font-semibold">Updates</th>
@@ -1884,12 +2005,13 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredCampuses.map((c) => {
+                {reconciledDirectory.rows.map(({ campus: c, accountMode, publishedInCloudDirectory, cloudSchoolId }) => {
                   const isSelected = selectedDirectorWsId === c.workspaceId;
                   return (
                     <tr
                       key={c.workspaceId}
                       onClick={() => setSelectedDirectorWsId(c.workspaceId)}
+                      data-testid={`prog-dir-row-${c.workspaceId}`}
                       className={`cursor-pointer transition-colors ${
                         isSelected ? 'bg-indigo-50/80' : 'hover:bg-slate-50/70'
                       }`}
@@ -1900,8 +2022,40 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
                           <span>{c.academyName}</span>
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {c.directorName} · <span className="font-mono-num">{c.directorUsername}</span>
+                          {c.directorName} · <span className="font-mono-num">{c.directorUsername}</span> ·{' '}
+                          <span className="font-mono-num text-slate-400">{c.workspaceId}</span>
                         </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {accountMode === 'online' ? (
+                          <div className="space-y-0.5">
+                            <span
+                              data-testid={`prog-dir-mode-${c.workspaceId}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 whitespace-nowrap"
+                            >
+                              <Cloud className="h-3 w-3" />
+                              Online
+                            </span>
+                            <div className="text-[10px] text-emerald-700">
+                              {publishedInCloudDirectory
+                                ? 'Live in App Directory'
+                                : cloudSchoolId
+                                ? 'Linked · Cloud sync pending'
+                                : 'Online account'}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <span
+                              data-testid={`prog-dir-mode-${c.workspaceId}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 whitespace-nowrap"
+                            >
+                              <CloudOff className="h-3 w-3" />
+                              Offline
+                            </span>
+                            <div className="text-[10px] text-slate-500">Local / LAN only</div>
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                         <select
@@ -2007,6 +2161,47 @@ export const ProgrammerSection: React.FC<ProgrammerSectionProps> = ({
                     </tr>
                   );
                 })}
+                {reconciledDirectory.cloudOnlyEntries.map((entry) => (
+                  <tr
+                    key={`cloud-${entry.id}`}
+                    data-testid={`prog-dir-cloud-row-${entry.id}`}
+                    className="bg-blue-50/35"
+                  >
+                    <td className="px-3 py-2.5">
+                      <div className="font-bold text-slate-900">{entry.academyName}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {entry.directorName} · <span className="font-mono-num">{entry.directorUsername}</span> ·{' '}
+                        <span className="font-mono-num text-blue-700">{entry.cloudSchoolId || entry.id}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="space-y-0.5">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 whitespace-nowrap">
+                          <Cloud className="h-3 w-3" />
+                          Online
+                        </span>
+                        <div className="text-[10px] text-blue-700">Cloud only · not on this PC</div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-[11px] font-semibold capitalize text-slate-700">
+                      {INSTITUTION_LEVEL_META[entry.institutionLevel]?.shortLabel || entry.institutionLevel || 'All'}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono-num font-semibold text-slate-900">
+                      {entry.studentCount || 0}
+                    </td>
+                    <td className="px-3 py-2.5 text-[11px] text-slate-400">Cloud managed</td>
+                    <td className="px-3 py-2.5 text-[11px] text-slate-500">
+                      Visible in APK Online tab
+                    </td>
+                  </tr>
+                ))}
+                {visibleDirectorCount === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-6 text-center text-xs text-slate-500">
+                      No {dirModeFilter === 'all' ? '' : `${dirModeFilter} `}director accounts match your current filter.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

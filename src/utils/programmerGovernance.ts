@@ -353,6 +353,9 @@ export function aggregateGlobalAnalytics(params: {
     yearlyExpenses += campusYearExpenses;
     totalPendingDues += campusDue;
 
+    const cloudSchoolId = typeof db.securityConfig?.cloudSchoolId === 'string' ? db.securityConfig.cloudSchoolId.trim() : '';
+    const hasOnlineAccount = Boolean(db.securityConfig?.hasOnlineAccount === true || cloudSchoolId);
+
     campuses.push({
       workspaceId: wsId,
       academyName: db.securityConfig?.academyName || wsId,
@@ -370,6 +373,9 @@ export function aggregateGlobalAnalytics(params: {
       updatesAllowed: Boolean(updatesAllowedMap[wsId]),
       installedUpdatesCount: (acceptedUpdatesMap[wsId] || []).length,
       locked: Boolean(lockedMap[wsId]),
+      hasOnlineAccount,
+      ...(cloudSchoolId ? { cloudSchoolId } : {}),
+      accountMode: hasOnlineAccount ? 'online' : 'offline',
     });
   }
 

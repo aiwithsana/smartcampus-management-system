@@ -29,3 +29,16 @@ createRoot(document.getElementById('root')!).render(
     </FirebaseProvider>
   </ErrorBoundary>
 );
+
+if (typeof document !== 'undefined') {
+  const splash = document.getElementById('apk-startup-splash');
+  if (splash) {
+    window.setTimeout(() => {
+      splash.style.opacity = '0';
+      splash.style.visibility = 'hidden';
+      window.setTimeout(() => {
+        splash.remove();
+      }, 360);
+    }, 550);
+  }
+}

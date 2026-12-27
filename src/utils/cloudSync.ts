@@ -337,14 +337,26 @@ export async function bootstrapCloudSchool(
     updatedAt: ts,
   };
 
+  const directoryPayload = {
+    id: schoolId,
+    academyName: clampString(normalizedDb.securityConfig.academyName, 160, 'SmartCampus Online'),
+    directorName: clampString(opts.adminName || user.displayName, 140, 'Director'),
+    institutionLevel: level,
+    studentCount: Math.max(0, Math.min(1000000, Math.round(normalizedDb.students.length || 0))),
+    hasOnlineAccount: true,
+    ownerUid: user.uid,
+    updatedAt: ts,
+  };
+
   try {
     const batch = writeBatch(firestoreDb);
     batch.set(doc(firestoreDb, 'admins', user.uid), adminPayload);
     batch.set(doc(firestoreDb, 'schools', schoolId), schoolPayload);
     batch.set(doc(firestoreDb, 'schools', schoolId, 'members', user.uid), memberPayload);
     batch.set(doc(firestoreDb, 'users', user.uid), userPayload);
+    batch.set(doc(firestoreDb, 'directorDirectory', schoolId), directoryPayload);
     await batch.commit();
-    recordQuotaOperation('writes', 4);
+    recordQuotaOperation('writes', 5);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `schools/${schoolId}`);
   }
@@ -1615,9 +1627,9 @@ export interface CloudDirectorDirectoryDoc {
   updatedAt?: unknown;
 }
 
-export async function fetchOnlineDirectorDirectory(
-  maxItems = 50
-): Promise<CloudDirectorDirectoryDoc[]> {
+export async function fetchOnlineDirectorDirectoryWithStatus(
+  maxItems = 100
+): Promise<{ entries: CloudDirectorDirectoryDoc[]; ok: boolean; error?: string }> {
   try {
     const q = query(
       collection(firestoreDb, 'directorDirectory'),
@@ -1647,42 +1659,65 @@ export async function fetchOnlineDirectorDirectory(
         });
       }
     });
-    return list;
-  } catch {
-    return [];
+    return { entries: list, ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to reach Online Directors directory.';
+    console.warn('Could not fetch directorDirectory:', err);
+    return { entries: [], ok: false, error: message };
   }
+}
+
+export async function fetchOnlineDirectorDirectory(
+  maxItems = 100
+): Promise<CloudDirectorDirectoryDoc[]> {
+  const res = await fetchOnlineDirectorDirectoryWithStatus(maxItems);
+  return res.entries;
 }
 
 export async function upsertOnlineDirectorDirectory(params: {
   schoolId: string;
   ownerUid: string;
+  authUid?: string;
   academyName: string;
   directorName: string;
   institutionLevel?: InstitutionLevel;
   studentCount: number;
-}): Promise<void> {
+}): Promise<{ ok: boolean; error?: string }> {
   const safeSchoolId = normalizeBlueprintId(params.schoolId, 'SCH');
-  const safeOwnerUid = normalizeBlueprintId(params.ownerUid, 'USR');
+  const safeAuthUid = normalizeBlueprintId(params.authUid || params.ownerUid, 'USR');
   const level: InstitutionLevel =
     params.institutionLevel === 'school' ||
     params.institutionLevel === 'college' ||
     params.institutionLevel === 'university'
       ? params.institutionLevel
       : 'all';
+  const ref = doc(firestoreDb, 'directorDirectory', safeSchoolId);
+  const commonFields = {
+    academyName: clampString(params.academyName, 160, 'SmartCampus Online'),
+    directorName: clampString(params.directorName, 140, 'Director'),
+    institutionLevel: level,
+    studentCount: Math.max(0, Math.min(1000000, Math.round(Number(params.studentCount) || 0))),
+    hasOnlineAccount: true,
+    updatedAt: serverTimestamp(),
+  };
   try {
-    await setDoc(doc(firestoreDb, 'directorDirectory', safeSchoolId), {
-      id: safeSchoolId,
-      academyName: clampString(params.academyName, 160, 'SmartCampus Online'),
-      directorName: clampString(params.directorName, 140, 'Director'),
-      institutionLevel: level,
-      studentCount: Math.max(0, Math.min(1000000, Math.round(Number(params.studentCount) || 0))),
-      hasOnlineAccount: true,
-      ownerUid: safeOwnerUid,
-      updatedAt: serverTimestamp(),
-    });
+    const existingSnap = await getDoc(ref);
+    recordQuotaOperation('reads', 1);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, commonFields);
+    } else {
+      await setDoc(ref, {
+        id: safeSchoolId,
+        ...commonFields,
+        ownerUid: safeAuthUid,
+      });
+    }
     recordQuotaOperation('writes', 1);
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Could not publish online director entry.';
     console.warn('Could not update directorDirectory catalog:', err);
+    return { ok: false, error: message };
   }
 }
 

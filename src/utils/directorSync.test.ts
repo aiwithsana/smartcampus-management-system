@@ -1,22 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSeedDB } from './academyLogic';
+import { createSeedDB, registerDirectorMasterAccount } from './academyLogic';
 import {
-  buildDefaultOfflineDirectors,
   buildOnlineDirectoryEntry,
   classifyWorkspaceAccountMode,
+  DEFAULT_DIRECTOR_FILTER_MODE,
   DEFAULT_OFFLINE_DIR_IDS,
   ensureTwoOfflineDirectors,
   filterWorkspacesByAccountMode,
+  formatDirectorDirectorySummary,
   mergeDirectorDatabases,
   mergeRecordListsById,
   mergeWorkspaceSummariesWithOnlineDirectory,
+  reconcileProgrammerDirectorDirectory,
+  removeSystemGeneratedOfflineDirectors,
+  resolveLoginPlatformMode,
 } from './directorSync';
 
-test('classifyWorkspaceAccountMode detects online vs offline accounts accurately', () => {
-  const baseDb = createSeedDB(new Date('2026-01-10T00:00:00Z'), {
+function makeRealDirectorDb(opts: { academyName: string; directorName: string; username: string }) {
+  const seed = createSeedDB(new Date('2026-01-10T00:00:00Z'), {
     directorRegistered: true,
     emptyRecords: true,
+    academyName: opts.academyName,
+  });
+  return registerDirectorMasterAccount(seed, {
+    academyName: opts.academyName,
+    directorName: opts.directorName,
+    username: opts.username,
+    password: 'password123',
+    phone: '0300-1234567',
+    institutionLevel: 'school',
+  }).db;
+}
+
+test('DEFAULT_DIRECTOR_FILTER_MODE defaults to online', () => {
+  assert.equal(DEFAULT_DIRECTOR_FILTER_MODE, 'online');
+});
+
+test('resolveLoginPlatformMode separates Desktop Director-only vs APK Member-only', () => {
+  assert.equal(resolveLoginPlatformMode({ isDesktopApp: true, search: '' }), 'desktop-director');
+  assert.equal(resolveLoginPlatformMode({ isDesktopApp: false, search: '' }), 'mobile-member');
+  assert.equal(resolveLoginPlatformMode({ isDesktopApp: false, search: '?desktop=1' }), 'desktop-director');
+  assert.equal(resolveLoginPlatformMode({ isDesktopApp: false, search: '?mode=desktop' }), 'desktop-director');
+  assert.equal(resolveLoginPlatformMode({ isDesktopApp: false, search: '?tab=login' }), 'mobile-member');
+});
+
+test('formatDirectorDirectorySummary formats App Directory header and campus badge', () => {
+  const meta = formatDirectorDirectorySummary({
+    total: 5,
+    online: 3,
+    offline: 2,
+    activeWorkspaceId: 'PIA-1991',
+  });
+  assert.equal(
+    meta.title,
+    'App Directory · Online & Offline Directors (5 · 3 online · 2 offline)'
+  );
+  assert.equal(meta.badge, 'PIA-1991 · Online + Offline');
+});
+
+test('classifyWorkspaceAccountMode detects online vs offline accounts accurately', () => {
+  const baseDb = makeRealDirectorDb({
+    academyName: 'My Real Academy',
+    directorName: 'Sanaullah Khan',
+    username: 'sanaullah',
   });
 
   assert.equal(classifyWorkspaceAccountMode(baseDb), 'offline');
@@ -57,33 +104,37 @@ test('filterWorkspacesByAccountMode filters all, online, and offline workspaces'
   );
 });
 
-test('ensureTwoOfflineDirectors seeds exactly two default offline directors idempotently', () => {
-  const res1 = ensureTwoOfflineDirectors({}, new Date('2026-01-10T00:00:00Z'));
-  assert.equal(res1.changed, true);
-  assert.equal(res1.addedCount, 2);
-  assert.ok(res1.workspaces[DEFAULT_OFFLINE_DIR_IDS.north]);
-  assert.ok(res1.workspaces[DEFAULT_OFFLINE_DIR_IDS.south]);
-  assert.equal(classifyWorkspaceAccountMode(res1.workspaces[DEFAULT_OFFLINE_DIR_IDS.north]), 'offline');
-  assert.equal(classifyWorkspaceAccountMode(res1.workspaces[DEFAULT_OFFLINE_DIR_IDS.south]), 'offline');
-
-  // Re-running does not overwrite or duplicate
-  const res2 = ensureTwoOfflineDirectors(res1.workspaces, new Date('2026-01-10T00:00:00Z'));
-  assert.equal(res2.changed, false);
-  assert.equal(res2.addedCount, 0);
-
-  // Preserves existing online director while topping up offline directors to 2
-  const onlineDb = createSeedDB(new Date('2026-01-10T00:00:00Z'), {
-    directorRegistered: true,
-    emptyRecords: true,
-    academyName: 'Cloud Campus A',
+test('removeSystemGeneratedOfflineDirectors removes fake demo directors and preserves real user accounts', () => {
+  const fakeNorth = makeRealDirectorDb({
+    academyName: 'Offline Campus North',
+    directorName: 'Tariq Mahmood (Offline)',
+    username: 'offline_north',
   });
-  onlineDb.securityConfig.hasOnlineAccount = true;
-  onlineDb.securityConfig.cloudSchoolId = 'SCH-CLOUD-A';
+  const fakeSouth = makeRealDirectorDb({
+    academyName: 'Offline Campus South',
+    directorName: 'Ayesha Siddiqui (Offline)',
+    username: 'offline_south',
+  });
+  const realCampus = makeRealDirectorDb({
+    academyName: 'My Real Offline School',
+    directorName: 'Real Director',
+    username: 'real_dir',
+  });
 
-  const resWithOnline = ensureTwoOfflineDirectors({ 'SCH-CLOUD-A': onlineDb });
-  assert.equal(resWithOnline.changed, true);
-  assert.equal(resWithOnline.addedCount, 2);
-  assert.equal(classifyWorkspaceAccountMode(resWithOnline.workspaces['SCH-CLOUD-A']), 'online');
+  const cleaned = removeSystemGeneratedOfflineDirectors({
+    [DEFAULT_OFFLINE_DIR_IDS.north]: fakeNorth,
+    [DEFAULT_OFFLINE_DIR_IDS.south]: fakeSouth,
+    'PIA-1991': realCampus,
+  });
+
+  assert.equal(cleaned.changed, true);
+  assert.equal(cleaned.removedCount, 2);
+  assert.deepEqual(Object.keys(cleaned.workspaces), ['PIA-1991']);
+
+  // Deprecated ensureTwoOfflineDirectors never injects fake directors anymore
+  const afterDeprecated = ensureTwoOfflineDirectors({});
+  assert.equal(afterDeprecated.addedCount, 0);
+  assert.deepEqual(Object.keys(afterDeprecated.workspaces), []);
 });
 
 test('mergeRecordListsById performs fast O(N) union and resolves ties by newer timestamp', () => {
@@ -109,9 +160,12 @@ test('mergeRecordListsById performs fast O(N) union and resolves ties by newer t
 });
 
 test('mergeDirectorDatabases preserves records added offline when going online and vice versa', () => {
-  const defaults = buildDefaultOfflineDirectors(new Date('2026-01-10T00:00:00Z'));
   const offlineDb = {
-    ...defaults[DEFAULT_OFFLINE_DIR_IDS.north],
+    ...makeRealDirectorDb({
+      academyName: 'My Unified Campus',
+      directorName: 'Real Director',
+      username: 'real_dir',
+    }),
     students: [
       {
         id: 'STU-OFFLINE-1',
@@ -147,7 +201,7 @@ test('mergeDirectorDatabases preserves records added offline when going online a
     ...createSeedDB(new Date('2026-01-10T00:00:00Z'), {
       directorRegistered: true,
       emptyRecords: true,
-      academyName: 'North Unified Campus',
+      academyName: 'My Unified Campus',
     }),
     students: [
       {
@@ -176,19 +230,17 @@ test('mergeDirectorDatabases preserves records added offline when going online a
     ],
   };
 
-  // Opening online keeps offline records AND keeps online records
   const mergedForOnline = mergeDirectorDatabases(offlineDb, onlineDb, {
-    cloudSchoolId: 'SCH-NORTH-CLOUD',
+    cloudSchoolId: 'SCH-REAL-CLOUD',
     preferred: 'online',
   });
   assert.equal(mergedForOnline.securityConfig.hasOnlineAccount, true);
-  assert.equal(mergedForOnline.securityConfig.cloudSchoolId, 'SCH-NORTH-CLOUD');
+  assert.equal(mergedForOnline.securityConfig.cloudSchoolId, 'SCH-REAL-CLOUD');
   assert.equal(mergedForOnline.students.some((s) => s.id === 'STU-OFFLINE-1'), true);
   assert.equal(mergedForOnline.students.some((s) => s.id === 'STU-ONLINE-1'), true);
   assert.equal(mergedForOnline.fees.some((f) => f.id === 'FEE-OFFLINE-1'), true);
   assert.equal(mergedForOnline.notices.some((n) => n.id === 'NOT-ONLINE-1'), true);
 
-  // Turning back to offline also preserves online records
   const mergedForOffline = mergeDirectorDatabases(offlineDb, mergedForOnline, {
     preferred: 'offline',
   });
@@ -197,16 +249,19 @@ test('mergeDirectorDatabases preserves records added offline when going online a
 });
 
 test('mergeWorkspaceSummariesWithOnlineDirectory adds remote online directors without duplicating local IDs', () => {
-  const defaults = buildDefaultOfflineDirectors(new Date('2026-01-10T00:00:00Z'));
-  const onlineDb = defaults[DEFAULT_OFFLINE_DIR_IDS.north];
-  const remoteEntry = buildOnlineDirectoryEntry('SCH-CLOUD-77', onlineDb, 'SCH-CLOUD-77');
+  const realDb = makeRealDirectorDb({
+    academyName: 'Real Cloud School',
+    directorName: 'Sanaullah',
+    username: 'sanaullah',
+  });
+  const remoteEntry = buildOnlineDirectoryEntry('SCH-CLOUD-77', realDb, 'SCH-CLOUD-77');
 
   const localSummaries = [
     {
-      id: DEFAULT_OFFLINE_DIR_IDS.south,
-      academyName: 'Offline Campus South',
-      directorName: 'Ayesha',
-      directorUsername: 'offline_south',
+      id: 'PIA-1991',
+      academyName: 'PIA Local Campus',
+      directorName: 'Real Offline Director',
+      directorUsername: 'pia_dir',
       studentCount: 5,
       hasOnlineAccount: false,
       accountMode: 'offline' as const,
@@ -214,8 +269,8 @@ test('mergeWorkspaceSummariesWithOnlineDirectory adds remote online directors wi
     {
       id: 'SCH-CLOUD-77',
       academyName: 'Local Copy Of Cloud 77',
-      directorName: 'Tariq',
-      directorUsername: 'tariq',
+      directorName: 'Sanaullah',
+      directorUsername: 'sanaullah',
       studentCount: 3,
       hasOnlineAccount: true,
       cloudSchoolId: 'SCH-CLOUD-77',
@@ -237,13 +292,108 @@ test('mergeWorkspaceSummariesWithOnlineDirectory adds remote online directors wi
   ]);
 
   assert.equal(merged.length, 3);
-  const c77 = merged.find((x) => x.id === 'SCH-CLOUD-77');
-  const c88 = merged.find((x) => x.id === 'SCH-CLOUD-88');
-  const south = merged.find((x) => x.id === DEFAULT_OFFLINE_DIR_IDS.south);
+  assert.equal(merged.find((x) => x.id === 'SCH-CLOUD-77')?.studentCount, 10);
+  assert.equal(merged.find((x) => x.id === 'SCH-CLOUD-88')?.academyName, 'Remote Only Online Campus');
+  assert.equal(merged.find((x) => x.id === 'PIA-1991')?.accountMode, 'offline');
+});
 
-  assert.equal(c77?.accountMode, 'online');
-  assert.equal(c77?.studentCount, 10);
-  assert.equal(c88?.accountMode, 'online');
-  assert.equal(c88?.academyName, 'Remote Only Online Campus');
-  assert.equal(south?.accountMode, 'offline');
+test('reconcileProgrammerDirectorDirectory classifies online, offline, and cloud-only directors accurately', () => {
+  const campuses = [
+    {
+      workspaceId: 'PIA-1991',
+      academyName: 'PIA Local Campus',
+      institutionLevel: 'school' as const,
+      directorName: 'Offline Director',
+      directorUsername: 'pia_dir',
+      totalStudents: 15,
+      hasOnlineAccount: false,
+    },
+    {
+      workspaceId: 'BFA-2026',
+      academyName: 'BFA Online Local',
+      institutionLevel: 'college' as const,
+      directorName: 'Sanaullah Khan',
+      directorUsername: 'sanaullah',
+      totalStudents: 40,
+      hasOnlineAccount: true,
+      cloudSchoolId: 'SCH-BFA-1',
+    },
+    {
+      workspaceId: 'SWAT-LOCAL',
+      academyName: 'Swat Linked Pending',
+      institutionLevel: 'school' as const,
+      directorName: 'Tariq Ali',
+      directorUsername: 'tariq',
+      totalStudents: 22,
+      hasOnlineAccount: true,
+      cloudSchoolId: 'SCH-SWAT-PENDING',
+    },
+  ];
+
+  const onlineDirectory = [
+    {
+      id: 'SCH-BFA-1',
+      academyName: 'BFA Online Local',
+      directorName: 'Sanaullah Khan',
+      directorUsername: 'sanaullah',
+      institutionLevel: 'college' as const,
+      studentCount: 40,
+      hasOnlineAccount: true as const,
+      cloudSchoolId: 'SCH-BFA-1',
+      updatedAt: 1000,
+    },
+    {
+      id: 'SCH-CLOUD-ONLY',
+      academyName: 'Cloud Only Academy',
+      directorName: 'Remote Director',
+      directorUsername: 'remote_dir',
+      institutionLevel: 'university' as const,
+      studentCount: 85,
+      hasOnlineAccount: true as const,
+      cloudSchoolId: 'SCH-CLOUD-ONLY',
+      updatedAt: 2000,
+    },
+  ];
+
+  const all = reconcileProgrammerDirectorDirectory({
+    campuses,
+    onlineDirectory,
+    filter: 'all',
+  });
+  assert.equal(all.totalCount, 4);
+  assert.equal(all.onlineCount, 3);
+  assert.equal(all.offlineCount, 1);
+  assert.equal(all.cloudOnlyCount, 1);
+  assert.equal(all.rows.find((r) => r.campus.workspaceId === 'PIA-1991')?.accountMode, 'offline');
+  assert.equal(all.rows.find((r) => r.campus.workspaceId === 'BFA-2026')?.accountMode, 'online');
+  assert.equal(all.rows.find((r) => r.campus.workspaceId === 'BFA-2026')?.publishedInCloudDirectory, true);
+  assert.equal(all.rows.find((r) => r.campus.workspaceId === 'SWAT-LOCAL')?.accountMode, 'online');
+  assert.equal(all.rows.find((r) => r.campus.workspaceId === 'SWAT-LOCAL')?.publishedInCloudDirectory, false);
+  assert.deepEqual(all.cloudOnlyEntries.map((e) => e.id), ['SCH-CLOUD-ONLY']);
+
+  const onlineOnly = reconcileProgrammerDirectorDirectory({
+    campuses,
+    onlineDirectory,
+    filter: 'online',
+  });
+  assert.deepEqual(onlineOnly.rows.map((r) => r.campus.workspaceId), ['BFA-2026', 'SWAT-LOCAL']);
+  assert.deepEqual(onlineOnly.cloudOnlyEntries.map((e) => e.id), ['SCH-CLOUD-ONLY']);
+
+  const offlineOnly = reconcileProgrammerDirectorDirectory({
+    campuses,
+    onlineDirectory,
+    filter: 'offline',
+  });
+  assert.deepEqual(offlineOnly.rows.map((r) => r.campus.workspaceId), ['PIA-1991']);
+  assert.deepEqual(offlineOnly.cloudOnlyEntries, []);
+
+  const searched = reconcileProgrammerDirectorDirectory({
+    campuses,
+    onlineDirectory,
+    filter: 'all',
+    search: 'cloud only',
+  });
+  assert.equal(searched.rows.length, 0);
+  assert.deepEqual(searched.cloudOnlyEntries.map((e) => e.id), ['SCH-CLOUD-ONLY']);
+  assert.equal(searched.totalCount, 4);
 });

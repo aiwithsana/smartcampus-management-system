@@ -200,7 +200,7 @@ import { DynamicSchemaProvider } from './context/DynamicSchemaContext';
 import { useFirebase } from './context/FirebaseContext';
 import {
   type DocMetadataMap,
-  fetchOnlineDirectorDirectory,
+  fetchOnlineDirectorDirectoryWithStatus,
   memberToUserAccount,
   migrateLocalWorkspaceToCloud,
   subscribeToSchoolData,
@@ -211,11 +211,12 @@ import {
 import {
   buildOnlineDirectoryEntry,
   classifyWorkspaceAccountMode,
-  ensureTwoOfflineDirectors,
   loadCachedOnlineDirectory,
   mergeDirectorDatabases,
   mergeWorkspaceSummariesWithOnlineDirectory,
   type OnlineDirectorDirectoryEntry,
+  removeSystemGeneratedOfflineDirectors,
+  resolveLoginPlatformMode,
   saveCachedOnlineDirectory,
 } from './utils/directorSync';
 
@@ -487,8 +488,8 @@ function loadInitialWorkspaceStore(): {
           }
         }
       }
-      const ensured = ensureTwoOfflineDirectors(normalizedMap);
-      const finalMap = ensured.workspaces;
+      const cleaned = removeSystemGeneratedOfflineDirectors(normalizedMap);
+      const finalMap = cleaned.workspaces;
       const finalIds = Object.keys(finalMap);
       const savedActive = localStorage.getItem(ACTIVE_WS_KEY) || '';
       const activeId = savedActive && finalMap[savedActive] ? savedActive : finalIds[0] || '';
@@ -501,7 +502,7 @@ function loadInitialWorkspaceStore(): {
         }
       }
       const nextActiveDb = activeId ? finalMap[activeId] : emptyFallback;
-      if (ensured.changed) {
+      if (cleaned.changed) {
         persistWorkspacesToLocalStorage(finalMap, activeId, nextActiveDb);
       }
       return { workspaces: finalMap, activeWorkspaceId: activeId, db: nextActiveDb };
@@ -512,20 +513,16 @@ function loadInitialWorkspaceStore(): {
       const normalizedLegacy = normalizeAcademyDB(JSON.parse(rawLegacy) as Partial<AcademyDB>);
       if (normalizedLegacy.securityConfig?.directorRegistered) {
         const migratedId = 'WS-DEFAULT';
-        const ensured = ensureTwoOfflineDirectors({ [migratedId]: normalizedLegacy });
-        persistWorkspacesToLocalStorage(ensured.workspaces, migratedId, normalizedLegacy);
-        return { workspaces: ensured.workspaces, activeWorkspaceId: migratedId, db: normalizedLegacy };
+        const cleaned = removeSystemGeneratedOfflineDirectors({ [migratedId]: normalizedLegacy });
+        persistWorkspacesToLocalStorage(cleaned.workspaces, migratedId, normalizedLegacy);
+        return { workspaces: cleaned.workspaces, activeWorkspaceId: migratedId, db: normalizedLegacy };
       }
     }
   } catch {
-    // Fall back to clean offline defaults
+    // Fall back cleanly without creating fake system directors
   }
-  const ensured = ensureTwoOfflineDirectors({});
-  const defaultIds = Object.keys(ensured.workspaces);
-  const firstId = defaultIds[0] || '';
-  const firstDb = firstId ? ensured.workspaces[firstId] : emptyFallback;
-  persistWorkspacesToLocalStorage(ensured.workspaces, firstId, firstDb);
-  return { workspaces: ensured.workspaces, activeWorkspaceId: firstId, db: firstDb };
+  localStorage.setItem(STORE_KEY, JSON.stringify(emptyFallback));
+  return { workspaces: {}, activeWorkspaceId: '', db: emptyFallback };
 }
 
 const FALLBACK_SECTION_ORDER: SectionId[] = [
@@ -1164,46 +1161,63 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [activeWorkspaceId, refreshGovernanceAndUpdates]);
 
-  // Fetch lightweight zero-PII Online Director Directory once on boot / reconnect
-  useEffect(() => {
-    let alive = true;
-    const syncDirectory = async () => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      const remoteEntries = await fetchOnlineDirectorDirectory(50);
-      if (!alive || remoteEntries.length === 0) return;
-      const converted: OnlineDirectorDirectoryEntry[] = remoteEntries.map((r) => ({
-        id: r.id,
-        academyName: r.academyName,
-        directorName: r.directorName,
-        directorUsername: 'director',
-        institutionLevel: r.institutionLevel,
-        studentCount: r.studentCount,
-        hasOnlineAccount: true,
-        cloudSchoolId: r.id,
-        updatedAt: Date.now(),
-      }));
-      setOnlineDirectory((prev) => {
-        const byId = new Map<string, OnlineDirectorDirectoryEntry>();
-        prev.forEach((p) => byId.set(p.id, p));
-        converted.forEach((c) => byId.set(c.id, c));
-        const merged = Array.from(byId.values());
-        saveCachedOnlineDirectory(merged);
-        return merged;
-      });
-    };
-    void syncDirectory();
-    window.addEventListener('online', syncDirectory);
-    return () => {
-      alive = false;
-      window.removeEventListener('online', syncDirectory);
-    };
+  // Sync lightweight zero-PII Online Director Directory on boot, reconnect, Refresh button, or pull-to-refresh
+  const refreshOnlineDirectory = useCallback(async (): Promise<{
+    ok: boolean;
+    count: number;
+    error?: string;
+  }> => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, count: 0, error: 'You are offline. Showing saved campuses.' };
+    }
+    const res = await fetchOnlineDirectorDirectoryWithStatus(100);
+    if (!res.ok) {
+      return { ok: false, count: 0, error: res.error || 'Could not reach Online Directors.' };
+    }
+    const converted: OnlineDirectorDirectoryEntry[] = res.entries.map((r) => ({
+      id: r.id,
+      academyName: r.academyName,
+      directorName: r.directorName,
+      directorUsername: 'director',
+      institutionLevel: r.institutionLevel,
+      studentCount: r.studentCount,
+      hasOnlineAccount: true,
+      cloudSchoolId: r.id,
+      updatedAt: Date.now(),
+    }));
+    setOnlineDirectory((prev) => {
+      const byId = new Map<string, OnlineDirectorDirectoryEntry>();
+      // Keep active cloud session entry even if publish is still finishing
+      const activeCloudId = fbRef.current.cloudSchoolId;
+      if (activeCloudId) {
+        const activePrev = prev.find((p) => p.id === activeCloudId);
+        if (activePrev) byId.set(activeCloudId, activePrev);
+      }
+      converted.forEach((c) => byId.set(c.id, c));
+      const merged = Array.from(byId.values());
+      saveCachedOnlineDirectory(merged);
+      return merged;
+    });
+    return { ok: true, count: converted.length };
   }, []);
 
-  // Publish active Online Director campus card into zero-PII directory when signed into Cloud
+  useEffect(() => {
+    const syncDir = () => {
+      void refreshOnlineDirectory();
+    };
+    syncDir();
+    window.addEventListener('online', syncDir);
+    return () => {
+      window.removeEventListener('online', syncDir);
+    };
+  }, [refreshOnlineDirectory]);
+
+  // Publish active Online Director campus card into zero-PII directory IMMEDIATELY when signed into Cloud
   useEffect(() => {
     if (!isCloudSession || !fb.cloudSchoolId || !fb.cloudSchool) return;
     const schoolId = fb.cloudSchoolId;
-    const ownerUid = fb.cloudSchool.ownerUid || fb.firebaseUser?.uid || '';
+    const authUid = fb.firebaseUser?.uid || '';
+    const ownerUid = fb.cloudSchool.ownerUid || authUid;
     const academyTitle = db.securityConfig?.academyName || fb.cloudSchool.academyName || 'SmartCampus Online';
     const dirName = fb.cloudMember?.name || 'Director';
     const level = db.securityConfig?.institutionLevel || fb.cloudSchool.institutionLevel || 'all';
@@ -1226,18 +1240,25 @@ export default function App() {
     });
 
     const isDirectorOrAdmin = fb.cloudMember?.role === 'director' || fb.cloudMember?.role === 'admin';
-    if (isDirectorOrAdmin && ownerUid) {
-      const t = window.setTimeout(() => {
-        void upsertOnlineDirectorDirectory({
-          schoolId,
-          ownerUid,
-          academyName: academyTitle,
-          directorName: dirName,
-          institutionLevel: level,
-          studentCount,
-        });
-      }, 1500);
-      return () => window.clearTimeout(t);
+    if (isDirectorOrAdmin && (ownerUid || authUid)) {
+      let alive = true;
+      void upsertOnlineDirectorDirectory({
+        schoolId,
+        ownerUid,
+        authUid,
+        academyName: academyTitle,
+        directorName: dirName,
+        institutionLevel: level,
+        studentCount,
+      }).then((pubRes) => {
+        if (!alive) return;
+        if (!pubRes.ok && pubRes.error) {
+          console.warn('Online directory publish failed:', pubRes.error);
+        }
+      });
+      return () => {
+        alive = false;
+      };
     }
   }, [
     isCloudSession,
@@ -1339,8 +1360,8 @@ export default function App() {
             remoteVersion > serverVersionRef.current);
 
         if (shouldApply) {
-          const ensuredRemote = ensureTwoOfflineDirectors(remoteWorkspaces);
-          const mergedRemoteWorkspaces = ensuredRemote.workspaces;
+          const cleanedRemote = removeSystemGeneratedOfflineDirectors(remoteWorkspaces);
+          const mergedRemoteWorkspaces = cleanedRemote.workspaces;
           serverVersionRef.current = remoteVersion;
           workspacesRef.current = mergedRemoteWorkspaces;
           setWorkspaces(mergedRemoteWorkspaces);
@@ -2445,6 +2466,19 @@ export default function App() {
       return 'This account is disabled. Contact the Academy Director.';
     }
 
+    const loginPlatformMode = resolveLoginPlatformMode({
+      isDesktopApp,
+      search: typeof window !== 'undefined' ? window.location.search : '',
+    });
+
+    if (loginPlatformMode === 'desktop-director' && found.role !== 'director' && found.role !== 'admin') {
+      return 'Desktop software is for Director sign-in only. Students, Teachers, and Staff should sign in using the mobile APK app.';
+    }
+
+    if (loginPlatformMode === 'mobile-member' && (found.role === 'director' || found.role === 'admin')) {
+      return 'Director sign-in is only available in the Desktop Software. Use a Student, Teacher, or Staff account in this app.';
+    }
+
     if (
       found.role === 'director' &&
       !canManageDirectorInEnvironment(isDesktopApp) &&
@@ -2463,7 +2497,7 @@ export default function App() {
           ...(prev.securityLogs || []),
         ].slice(0, 100),
       }));
-      return 'Director browser login is currently locked to the Desktop Software. Enable "Allow Director Sign-In on All Browsers" in Users & Access, or sign in with a Staff/Teacher/Student account.';
+      return 'Director sign-in is locked to the Desktop Software. Use a Staff, Teacher, or Student account in this app.';
     }
 
     const connCheck = verifyRoleConnectionPassword(
@@ -3147,7 +3181,7 @@ export default function App() {
     }
   }, [consolidatedUpdates.replacedStalePreviousNotification, consolidatedUpdates.signature, dismissedUpdateBannerSig]);
 
-  if (!currentUser && programmerToken) {
+  if (!currentUser && programmerToken && isDesktopApp) {
     return (
       <div className="min-h-screen bg-slate-100">
         <DesktopWindowBar title="SmartCampus Management System · Programmer Console" />
@@ -3255,6 +3289,14 @@ export default function App() {
           workspaces={workspaceSummaries}
           activeWorkspaceId={activeWorkspaceId}
           onSelectWorkspace={handleSelectWorkspace}
+          onRefreshDirectory={async () => {
+            const [cloudRes] = await Promise.all([
+              refreshOnlineDirectory(),
+              pullSharedDbOnce(true),
+              refreshGovernanceAndUpdates(activeWorkspaceIdRef.current || 'default'),
+            ]);
+            return cloudRes;
+          }}
           biometricUsers={biometricUsers}
           programmerStatus={programmerStatus}
           deviceId={deviceId}

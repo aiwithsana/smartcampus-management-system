@@ -3,11 +3,7 @@ import type {
   InstitutionLevel,
   WorkspaceSummary,
 } from '../types/academy';
-import {
-  createSeedDB,
-  deduplicateStudentRollNumbers,
-  registerDirectorMasterAccount,
-} from './academyLogic';
+import { deduplicateStudentRollNumbers } from './academyLogic';
 
 export type DirectorAccountMode = 'all' | 'online' | 'offline';
 
@@ -194,80 +190,86 @@ export function mergeDirectorDatabases(
   };
 }
 
-/**
- * Generates the two default Offline Director workspaces so offline campuses
- * are always available right out of the box without any cloud account.
- */
-export function buildDefaultOfflineDirectors(now = new Date()): Record<string, AcademyDB> {
-  const northSeed = createSeedDB(now, {
-    directorRegistered: true,
-    emptyRecords: false,
-    academyName: 'Offline Campus North',
-    institutionLevel: 'school',
-  });
-  const northRes = registerDirectorMasterAccount(northSeed, {
-    academyName: 'Offline Campus North',
-    directorName: 'Tariq Mahmood (Offline)',
-    username: 'offline_north',
-    password: 'offline123',
-    phone: '0300-1100221',
-    institutionLevel: 'school',
-  });
-  northRes.db.securityConfig.hasOnlineAccount = false;
-  delete northRes.db.securityConfig.cloudSchoolId;
-  northRes.db.securityConfig.directorDesktopOnly = false;
+export type LoginPlatformMode = 'desktop-director' | 'mobile-member';
 
-  const southSeed = createSeedDB(now, {
-    directorRegistered: true,
-    emptyRecords: false,
-    academyName: 'Offline Campus South',
-    institutionLevel: 'college',
-  });
-  const southRes = registerDirectorMasterAccount(southSeed, {
-    academyName: 'Offline Campus South',
-    directorName: 'Ayesha Siddiqui (Offline)',
-    username: 'offline_south',
-    password: 'offline123',
-    phone: '0300-1100222',
-    institutionLevel: 'college',
-  });
-  southRes.db.securityConfig.hasOnlineAccount = false;
-  delete southRes.db.securityConfig.cloudSchoolId;
-  southRes.db.securityConfig.directorDesktopOnly = false;
+export const DEFAULT_DIRECTOR_FILTER_MODE: DirectorAccountMode = 'online';
 
-  return {
-    [DEFAULT_OFFLINE_DIR_IDS.north]: northRes.db,
-    [DEFAULT_OFFLINE_DIR_IDS.south]: southRes.db,
-  };
+export const SYSTEM_GENERATED_OFFLINE_IDS = new Set<string>([
+  DEFAULT_OFFLINE_DIR_IDS.north,
+  DEFAULT_OFFLINE_DIR_IDS.south,
+]);
+
+export function resolveLoginPlatformMode(opts: {
+  isDesktopApp?: boolean;
+  search?: string;
+}): LoginPlatformMode {
+  if (opts.isDesktopApp) return 'desktop-director';
+  const rawSearch = (opts.search || '').trim();
+  if (rawSearch) {
+    try {
+      const params = new URLSearchParams(rawSearch.startsWith('?') ? rawSearch : `?${rawSearch}`);
+      if (params.get('desktop') === '1' || params.get('mode') === 'desktop') {
+        return 'desktop-director';
+      }
+    } catch {
+      // ignore malformed query string
+    }
+  }
+  return 'mobile-member';
+}
+
+export function formatDirectorDirectorySummary(opts: {
+  total: number;
+  online: number;
+  offline: number;
+  activeWorkspaceId?: string;
+}): { title: string; badge: string } {
+  const title = `App Directory · Online & Offline Directors (${opts.total} · ${opts.online} online · ${opts.offline} offline)`;
+  const badge = opts.activeWorkspaceId
+    ? `${opts.activeWorkspaceId} · Online + Offline`
+    : 'Online + Offline';
+  return { title, badge };
+}
+
+function isSystemGeneratedFakeOfflineWorkspace(id: string, ws: Partial<AcademyDB> | undefined): boolean {
+  if (!SYSTEM_GENERATED_OFFLINE_IDS.has(id)) return false;
+  if (!ws) return true;
+  const dir = (ws.users || []).find((u) => u.role === 'director');
+  const uname = (dir?.username || '').trim().toLowerCase();
+  const academy = (ws.securityConfig?.academyName || '').trim().toLowerCase();
+  if (uname === 'offline_north' || uname === 'offline_south') return true;
+  if (academy === 'offline campus north' || academy === 'offline campus south') return true;
+  return false;
 }
 
 /**
- * Idempotently guarantees that at least two Offline Director workspaces exist locally
- * without overwriting user edits or any Online Director accounts.
+ * Strips unmodified system-generated demo offline directors so only real
+ * Director accounts created by the user appear in the Offline list.
+ */
+export function removeSystemGeneratedOfflineDirectors(
+  workspaces: Record<string, AcademyDB>
+): { workspaces: Record<string, AcademyDB>; removedCount: number; changed: boolean } {
+  const next: Record<string, AcademyDB> = {};
+  let removedCount = 0;
+  for (const [id, ws] of Object.entries(workspaces || {})) {
+    if (isSystemGeneratedFakeOfflineWorkspace(id, ws)) {
+      removedCount += 1;
+      continue;
+    }
+    next[id] = ws;
+  }
+  return { workspaces: next, removedCount, changed: removedCount > 0 };
+}
+
+/**
+ * Deprecated no-op kept temporarily only for backward compatibility with older callers.
+ * Never injects fake system-generated directors into real workspaces.
  */
 export function ensureTwoOfflineDirectors(
-  workspaces: Record<string, AcademyDB>,
-  now = new Date()
+  workspaces: Record<string, AcademyDB>
 ): { workspaces: Record<string, AcademyDB>; addedCount: number; changed: boolean } {
-  const existingEntries = Object.entries(workspaces || {});
-  const offlineCount = existingEntries.filter(([, ws]) => classifyWorkspaceAccountMode(ws) === 'offline').length;
-  if (offlineCount >= 2) {
-    return { workspaces, addedCount: 0, changed: false };
-  }
-
-  const defaults = buildDefaultOfflineDirectors(now);
-  const next: Record<string, AcademyDB> = { ...workspaces };
-  let addedCount = 0;
-
-  for (const [id, db] of Object.entries(defaults)) {
-    if (offlineCount + addedCount >= 2) break;
-    if (!next[id]) {
-      next[id] = db;
-      addedCount += 1;
-    }
-  }
-
-  return { workspaces: next, addedCount, changed: addedCount > 0 };
+  const cleaned = removeSystemGeneratedOfflineDirectors(workspaces);
+  return { workspaces: cleaned.workspaces, addedCount: 0, changed: cleaned.changed };
 }
 
 export function buildOnlineDirectoryEntry(
@@ -376,3 +378,148 @@ export function mergeWorkspaceSummariesWithOnlineDirectory(
   }
   return Array.from(byId.values());
 }
+
+export interface ProgrammerDirectoryCampusInput {
+  workspaceId: string;
+  academyName: string;
+  institutionLevel: InstitutionLevel;
+  directorName: string;
+  directorUsername: string;
+  totalStudents: number;
+  hasOnlineAccount?: boolean;
+  cloudSchoolId?: string;
+  accountMode?: 'online' | 'offline';
+}
+
+export interface ReconciledProgrammerDirectorStatus<
+  T extends ProgrammerDirectoryCampusInput = ProgrammerDirectoryCampusInput,
+> {
+  campus: T;
+  accountMode: 'online' | 'offline';
+  publishedInCloudDirectory: boolean;
+  cloudSchoolId: string;
+}
+
+export interface ReconciledProgrammerDirectory<
+  T extends ProgrammerDirectoryCampusInput = ProgrammerDirectoryCampusInput,
+> {
+  rows: ReconciledProgrammerDirectorStatus<T>[];
+  cloudOnlyEntries: OnlineDirectorDirectoryEntry[];
+  totalCount: number;
+  onlineCount: number;
+  offlineCount: number;
+  cloudOnlyCount: number;
+}
+
+/**
+ * Reconciles local desktop campuses against live/cached Cloud App Directory entries
+ * so the Programmer Console clearly shows which Directors are Online vs Offline
+ * in the App Directory (including cloud-only Online Directors not yet present locally).
+ */
+export function reconcileProgrammerDirectorDirectory<
+  T extends ProgrammerDirectoryCampusInput,
+>(params: {
+  campuses: T[];
+  onlineDirectory: OnlineDirectorDirectoryEntry[];
+  filter?: DirectorAccountMode;
+  search?: string;
+}): ReconciledProgrammerDirectory<T> {
+  const campuses = Array.isArray(params.campuses) ? params.campuses : [];
+  const onlineDirectory = Array.isArray(params.onlineDirectory) ? params.onlineDirectory : [];
+  const filter: DirectorAccountMode = params.filter || 'all';
+  const query = (params.search || '').trim().toLowerCase();
+
+  const entryByKey = new Map<string, OnlineDirectorDirectoryEntry>();
+  for (const entry of onlineDirectory) {
+    if (!entry || !entry.id) continue;
+    entryByKey.set(entry.id.trim(), entry);
+    if (entry.cloudSchoolId && entry.cloudSchoolId.trim()) {
+      entryByKey.set(entry.cloudSchoolId.trim(), entry);
+    }
+  }
+
+  const matchedEntryIds = new Set<string>();
+  const allRows: ReconciledProgrammerDirectorStatus<T>[] = campuses.map((campus) => {
+    const wsKey = (campus.workspaceId || '').trim();
+    const cloudKey = (campus.cloudSchoolId || '').trim();
+    const matched = (wsKey && entryByKey.get(wsKey)) || (cloudKey && entryByKey.get(cloudKey)) || undefined;
+    if (matched) {
+      matchedEntryIds.add(matched.id);
+    }
+    const resolvedCloudId =
+      matched?.cloudSchoolId?.trim() || cloudKey || '';
+    const isOnline = Boolean(
+      matched ||
+        campus.accountMode === 'online' ||
+        campus.hasOnlineAccount === true ||
+        cloudKey.length > 0
+    );
+    return {
+      campus,
+      accountMode: isOnline ? 'online' : 'offline',
+      publishedInCloudDirectory: Boolean(matched),
+      cloudSchoolId: resolvedCloudId,
+    };
+  });
+
+  const seenCloudIds = new Set<string>();
+  const allCloudOnlyEntries: OnlineDirectorDirectoryEntry[] = [];
+  for (const entry of onlineDirectory) {
+    if (!entry || !entry.id) continue;
+    if (matchedEntryIds.has(entry.id) || seenCloudIds.has(entry.id)) continue;
+    seenCloudIds.add(entry.id);
+    allCloudOnlyEntries.push(entry);
+  }
+
+  const localOnlineCount = allRows.filter((r) => r.accountMode === 'online').length;
+  const offlineCount = allRows.length - localOnlineCount;
+  const cloudOnlyCount = allCloudOnlyEntries.length;
+  const onlineCount = localOnlineCount + cloudOnlyCount;
+  const totalCount = onlineCount + offlineCount;
+
+  const filteredRows = allRows.filter((r) => {
+    if (filter !== 'all' && r.accountMode !== filter) return false;
+    if (!query) return true;
+    return [
+      r.campus.academyName,
+      r.campus.directorName,
+      r.campus.directorUsername,
+      r.campus.institutionLevel,
+      r.campus.workspaceId,
+      r.cloudSchoolId,
+      r.accountMode,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(query);
+  });
+
+  const filteredCloudOnly =
+    filter === 'offline'
+      ? []
+      : allCloudOnlyEntries.filter((entry) => {
+          if (!query) return true;
+          return [
+            entry.academyName,
+            entry.directorName,
+            entry.directorUsername,
+            entry.institutionLevel,
+            entry.id,
+            entry.cloudSchoolId,
+            'online cloud',
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query);
+        });
+
+  return {
+    rows: filteredRows,
+    cloudOnlyEntries: filteredCloudOnly,
+    totalCount,
+    onlineCount,
+    offlineCount,
+    cloudOnlyCount,
+  };
+}
+

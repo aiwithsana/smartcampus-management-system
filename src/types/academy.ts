@@ -592,6 +592,9 @@ export interface GlobalWorkspaceCampusMetric {
   installedUpdatesCount?: number;
   locked: boolean;
   hasStoredPassword?: boolean;
+  hasOnlineAccount?: boolean;
+  cloudSchoolId?: string;
+  accountMode?: 'online' | 'offline';
 }
 
 export interface GlobalWorkspaceAnalytics {

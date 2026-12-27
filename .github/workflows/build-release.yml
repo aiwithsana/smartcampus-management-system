@@ -1,4 +1,4 @@
-name: Build Android APK & Windows Setup
+name: Build Android APK
 
 on:
   push:
@@ -40,6 +40,51 @@ jobs:
           npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap add android
           npx cap sync android
+
+      - name: Apply HD launcher icons & startup splash screens
+        shell: bash
+        run: |
+          set -e
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          RES_DIR="android/app/src/main/res"
+
+          # Launcher icons across all densities from 1024x1024 HD master & rounded 512x512 SVG PNG
+          for spec in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+            IFS=":" read -r density legacy_size fg_size <<< "$spec"
+            DIR="$RES_DIR/mipmap-$density"
+            mkdir -p "$DIR"
+            convert public/pwa-512x512.png -resize "${legacy_size}x${legacy_size}" "$DIR/ic_launcher.png"
+            convert public/apk-logo-hd.png -resize "${legacy_size}x${legacy_size}" \
+              \( +clone -alpha extract -draw "fill black polygon 0,0 0,${legacy_size} ${legacy_size},${legacy_size} ${legacy_size},0 fill white circle $((legacy_size/2)),$((legacy_size/2)) $((legacy_size/2)),0" \) \
+              -alpha off -compose CopyOpacity -composite "$DIR/ic_launcher_round.png"
+            # Place HD logo cleanly inside Android adaptive icon 66% safe zone on pure white
+            fg_inner=$((fg_size * 70 / 100))
+            convert -size "${fg_size}x${fg_size}" xc:"#FFFFFF" \
+              \( public/apk-logo-hd.png -resize "${fg_inner}x${fg_inner}" \) \
+              -gravity center -composite "$DIR/ic_launcher_foreground.png"
+          done
+
+          mkdir -p "$RES_DIR/values"
+          cat > "$RES_DIR/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFFFFF</color>
+          </resources>
+          EOF
+
+          # HD startup splash screens (default + portrait + landscape densities)
+          mkdir -p "$RES_DIR/drawable"
+          convert public/apk-splash-hd.png -resize "1080x1920^" -gravity center -extent "1080x1920" "$RES_DIR/drawable/splash.png"
+          for spec in "mdpi:320x480" "hdpi:480x800" "xhdpi:720x1280" "xxhdpi:960x1600" "xxxhdpi:1280x1920"; do
+            IFS=":" read -r density size <<< "$spec"
+            mkdir -p "$RES_DIR/drawable-port-$density"
+            convert public/apk-splash-hd.png -resize "${size}^" -gravity center -extent "$size" "$RES_DIR/drawable-port-$density/splash.png"
+          done
+          for spec in "mdpi:480x320" "hdpi:800x480" "xhdpi:1280x720" "xxhdpi:1600x960" "xxxhdpi:1920x1280"; do
+            IFS=":" read -r density size <<< "$spec"
+            mkdir -p "$RES_DIR/drawable-land-$density"
+            convert public/apk-splash-land-hd.png -resize "${size}^" -gravity center -extent "$size" "$RES_DIR/drawable-land-$density/splash.png"
+          done
 
       - name: Accept Android SDK licenses
         run: |
@@ -110,45 +155,16 @@ jobs:
           name: SmartCampus-Android-APK
           path: release-apks/*.apk
 
-  build-windows-exe:
-    name: Build Windows Desktop Installer
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install dependencies & build Windows installer
-        run: |
-          npm install --legacy-peer-deps
-          npm run setup:win
-
-      - name: Upload Windows Installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmartCampus-Windows-Installer
-          path: release/*.exe
-
   publish-github-release:
     name: Publish GitHub Release Assets
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-android-apk, build-windows-exe]
+    needs: [build-android-apk]
     runs-on: ubuntu-latest
     steps:
       - name: Download Android APK artifacts
         uses: actions/download-artifact@v4
         with:
           name: SmartCampus-Android-APK
-          path: release-files
-
-      - name: Download Windows Installer artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: SmartCampus-Windows-Installer
           path: release-files
 
       - name: Create GitHub Release

@@ -27,7 +27,7 @@
       content="All-in-one offline & cloud ERP for Schools, Colleges, and Universities — admissions, fees, exams, attendance, and portals."
     />
     <meta name="twitter:image" content="/store-assets/feature-banner.png" />
-    <meta name="theme-color" content="#1e3a8a" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -73,6 +73,19 @@
     </script>
   </head>
   <body>
+    <div
+      id="apk-startup-splash"
+      aria-hidden="true"
+      style="position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#ffffff;transition:opacity 320ms ease,visibility 320ms ease;"
+    >
+      <img
+        src="/icon.svg"
+        alt="SmartCampus"
+        width="168"
+        height="168"
+        style="width:168px;height:168px;object-fit:contain;"
+      />
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
