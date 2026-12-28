@@ -11,6 +11,7 @@ import {
   getCountFromServer,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   query,
@@ -1636,7 +1637,26 @@ export async function fetchOnlineDirectorDirectoryWithStatus(
       where('hasOnlineAccount', '==', true),
       limit(Math.max(1, Math.min(100, maxItems)))
     );
-    const snap = await getDocs(q);
+    let snap;
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      try {
+        snap = await getDocsFromServer(q);
+      } catch (serverErr) {
+        const msg = (serverErr instanceof Error ? serverErr.message : String(serverErr || '')).toLowerCase();
+        if (
+          msg.includes('offline') ||
+          msg.includes('unavailable') ||
+          msg.includes('network') ||
+          msg.includes('failed to fetch')
+        ) {
+          snap = await getDocs(q);
+        } else {
+          throw serverErr;
+        }
+      }
+    } else {
+      snap = await getDocs(q);
+    }
     recordQuotaOperation('reads', Math.max(1, snap.size));
     const list: CloudDirectorDirectoryDoc[] = [];
     snap.forEach((d) => {

@@ -482,6 +482,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
         adminName: bootAdminName.trim() || 'Director',
         institutionLevel: bootLevel,
       });
+      if (onRefreshDirectory) {
+        void onRefreshDirectory();
+      }
       setCloudInfo('Online campus created and published to App Directory!');
     } catch (err) {
       setCloudError(err instanceof Error ? err.message : 'Could not create online campus.');
@@ -683,7 +686,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({
           {accountModeFilter === 'online' && modeCounts.online === 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
               <span>
-                No Online Directors synced yet. Sign in with your Director Email in the Desktop Software, then tap <strong>Refresh</strong>.
+                {refreshFeedback
+                  ? refreshFeedback
+                  : 'No Online Directors have been published to Cloud yet. Open your Director Email account online once to publish it, then tap '}
+                {!refreshFeedback && <strong>Refresh</strong>}
+                {!refreshFeedback && '.'}
               </span>
               {onRefreshDirectory && (
                 <button

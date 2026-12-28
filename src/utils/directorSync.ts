@@ -197,6 +197,8 @@ export const DEFAULT_DIRECTOR_FILTER_MODE: DirectorAccountMode = 'online';
 export const SYSTEM_GENERATED_OFFLINE_IDS = new Set<string>([
   DEFAULT_OFFLINE_DIR_IDS.north,
   DEFAULT_OFFLINE_DIR_IDS.south,
+  'WS-771733-WGY',
+  'ws_my06nxzl_lo58',
 ]);
 
 export function resolveLoginPlatformMode(opts: {
@@ -236,9 +238,22 @@ function isSystemGeneratedFakeOfflineWorkspace(id: string, ws: Partial<AcademyDB
   if (!ws) return true;
   const dir = (ws.users || []).find((u) => u.role === 'director');
   const uname = (dir?.username || '').trim().toLowerCase();
+  const dirName = (dir?.name || '').trim().toLowerCase();
   const academy = (ws.securityConfig?.academyName || '').trim().toLowerCase();
-  if (uname === 'offline_north' || uname === 'offline_south') return true;
-  if (academy === 'offline campus north' || academy === 'offline campus south') return true;
+  if (id === DEFAULT_OFFLINE_DIR_IDS.north || id === DEFAULT_OFFLINE_DIR_IDS.south) {
+    if (uname === 'offline_north' || uname === 'offline_south') return true;
+    if (academy === 'offline campus north' || academy === 'offline campus south') return true;
+  }
+  if (id === 'WS-771733-WGY') {
+    if ((uname === 'director' && dirName === 'academy director') || academy === 'bfa academy') {
+      return true;
+    }
+  }
+  if (id === 'ws_my06nxzl_lo58') {
+    if ((uname === 'tariqdir' && dirName === 'tariq director') || academy === 'swat model campus') {
+      return true;
+    }
+  }
   return false;
 }
 

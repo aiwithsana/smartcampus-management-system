@@ -1214,21 +1214,26 @@ export default function App() {
 
   // Publish active Online Director campus card into zero-PII directory IMMEDIATELY when signed into Cloud
   useEffect(() => {
-    if (!isCloudSession || !fb.cloudSchoolId || !fb.cloudSchool) return;
+    if (!isCloudSession || !fb.cloudSchoolId) return;
     const schoolId = fb.cloudSchoolId;
     const authUid = fb.firebaseUser?.uid || '';
-    const ownerUid = fb.cloudSchool.ownerUid || authUid;
-    const academyTitle = db.securityConfig?.academyName || fb.cloudSchool.academyName || 'SmartCampus Online';
+    const ownerUid = fb.cloudSchool?.ownerUid || authUid;
+    const academyTitle =
+      db.securityConfig?.academyName || fb.cloudSchool?.academyName || 'SmartCampus Online';
     const dirName = fb.cloudMember?.name || 'Director';
-    const level = db.securityConfig?.institutionLevel || fb.cloudSchool.institutionLevel || 'all';
+    const level = db.securityConfig?.institutionLevel || fb.cloudSchool?.institutionLevel || 'all';
     const studentCount = db.students.length;
 
     const localEntry = buildOnlineDirectoryEntry(schoolId, db, schoolId);
+    localEntry.academyName = academyTitle;
+    localEntry.directorName = dirName;
+    localEntry.institutionLevel = level;
     setOnlineDirectory((prev) => {
       const existing = prev.find((p) => p.id === schoolId);
       if (
         existing &&
         existing.academyName === localEntry.academyName &&
+        existing.directorName === localEntry.directorName &&
         existing.studentCount === localEntry.studentCount &&
         existing.institutionLevel === localEntry.institutionLevel
       ) {
@@ -1252,8 +1257,11 @@ export default function App() {
         studentCount,
       }).then((pubRes) => {
         if (!alive) return;
-        if (!pubRes.ok && pubRes.error) {
+        if (pubRes.ok) {
+          void refreshOnlineDirectory();
+        } else if (pubRes.error) {
           console.warn('Online directory publish failed:', pubRes.error);
+          showToast(`Online Directory sync failed: ${pubRes.error}`, 'error');
         }
       });
       return () => {
@@ -1269,6 +1277,8 @@ export default function App() {
     db.securityConfig?.academyName,
     db.securityConfig?.institutionLevel,
     db.students.length,
+    refreshOnlineDirectory,
+    showToast,
   ]);
 
   const pullSharedDbOnce = useCallback(

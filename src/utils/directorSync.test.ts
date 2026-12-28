@@ -115,6 +115,16 @@ test('removeSystemGeneratedOfflineDirectors removes fake demo directors and pres
     directorName: 'Ayesha Siddiqui (Offline)',
     username: 'offline_south',
   });
+  const defaultBfa = makeRealDirectorDb({
+    academyName: 'BFA Academy',
+    directorName: 'Academy Director',
+    username: 'director',
+  });
+  const defaultSwat = makeRealDirectorDb({
+    academyName: 'Swat Model Campus',
+    directorName: 'Tariq Director',
+    username: 'tariqdir',
+  });
   const realCampus = makeRealDirectorDb({
     academyName: 'My Real Offline School',
     directorName: 'Real Director',
@@ -124,11 +134,13 @@ test('removeSystemGeneratedOfflineDirectors removes fake demo directors and pres
   const cleaned = removeSystemGeneratedOfflineDirectors({
     [DEFAULT_OFFLINE_DIR_IDS.north]: fakeNorth,
     [DEFAULT_OFFLINE_DIR_IDS.south]: fakeSouth,
+    'WS-771733-WGY': defaultBfa,
+    ws_my06nxzl_lo58: defaultSwat,
     'PIA-1991': realCampus,
   });
 
   assert.equal(cleaned.changed, true);
-  assert.equal(cleaned.removedCount, 2);
+  assert.equal(cleaned.removedCount, 4);
   assert.deepEqual(Object.keys(cleaned.workspaces), ['PIA-1991']);
 
   // Deprecated ensureTwoOfflineDirectors never injects fake directors anymore

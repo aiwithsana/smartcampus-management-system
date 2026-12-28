@@ -678,10 +678,23 @@ service cloud.firestore {
     }
 
     match /directorDirectory/{schoolId} {
-      allow get: if isValidId(schoolId) && (isGlobalAdmin() || isSchoolDirectorOrAdmin(schoolId) || existing().hasOnlineAccount == true);
+      allow get: if isValidId(schoolId) && (
+        isGlobalAdmin() ||
+        isSchoolDirectorOrAdmin(schoolId) ||
+        (resource != null && existing().hasOnlineAccount == true)
+      );
       allow list: if isGlobalAdmin() || existing().hasOnlineAccount == true;
       allow create: if isValidId(schoolId) &&
-        isSchoolDirectorOrAdmin(schoolId) &&
+        (
+          isSchoolDirectorOrAdmin(schoolId) ||
+          (
+            isVerifiedUser() &&
+            schoolExistsAfter(schoolId) &&
+            existsAfter(memberPath(schoolId, request.auth.uid)) &&
+            getAfter(memberPath(schoolId, request.auth.uid)).data.active == true &&
+            getAfter(memberPath(schoolId, request.auth.uid)).data.role in ['admin', 'director']
+          )
+        ) &&
         isValidDirectorDirectoryEntry(incoming(), schoolId) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().updatedAt == request.time;
