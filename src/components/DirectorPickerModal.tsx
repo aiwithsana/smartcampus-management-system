@@ -182,8 +182,8 @@ export const DirectorPickerModal: React.FC<DirectorPickerModalProps> = ({
               </div>
               <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
                 {accountModeFilter === 'online'
-                  ? 'Sign in with your Director email in the Desktop Software so your campus publishes online, then tap Refresh.'
-                  : 'Create a campus in the Desktop Software or try switching the filter above.'}
+                  ? 'No Online Directors have been published to Cloud yet. Open your verified Director Email account online once to publish it, then tap Refresh.'
+                  : 'No Offline Director accounts are saved on this device yet. Try switching to Online or All above.'}
               </p>
             </div>
           ) : (

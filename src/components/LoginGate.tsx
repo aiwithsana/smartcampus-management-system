@@ -218,10 +218,13 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   const [bootAdminName, setBootAdminName] = useState('Director');
   const [bootLevel, setBootLevel] = useState<InstitutionLevel>('all');
 
+  const [refreshErrorState, setRefreshErrorState] = useState(false);
+
   const triggerRefresh = useCallback(async () => {
     if (!onRefreshDirectory || refreshing) return;
     setRefreshing(true);
     setRefreshFeedback('');
+    setRefreshErrorState(false);
     try {
       const res = await onRefreshDirectory();
       if (res.ok) {
@@ -230,15 +233,17 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             ? `Updated · ${res.count} online director${res.count === 1 ? '' : 's'}`
             : 'Updated · 0 online directors yet'
         );
+        window.setTimeout(() => setRefreshFeedback(''), 3500);
       } else {
+        setRefreshErrorState(true);
         setRefreshFeedback(res.error || 'Could not refresh right now.');
       }
     } catch {
+      setRefreshErrorState(true);
       setRefreshFeedback('Refresh failed. Check internet connection.');
     } finally {
       setRefreshing(false);
       setPullDistance(0);
-      window.setTimeout(() => setRefreshFeedback(''), 3500);
     }
   }, [onRefreshDirectory, refreshing]);
 
@@ -350,10 +355,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
   const selectedWorkspace = useMemo(
     () =>
       filteredLevelWorkspaces.find((w) => w.id === activeWorkspaceId) ||
-      workspaces.find((w) => w.id === activeWorkspaceId) ||
       filteredLevelWorkspaces[0] ||
       null,
-    [filteredLevelWorkspaces, workspaces, activeWorkspaceId]
+    [filteredLevelWorkspaces, activeWorkspaceId]
   );
 
   const directoryMeta = useMemo(
@@ -362,9 +366,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
         total: modeCounts.all,
         online: modeCounts.online,
         offline: modeCounts.offline,
-        activeWorkspaceId: selectedWorkspace?.id || activeWorkspaceId || '',
+        activeWorkspaceId: selectedWorkspace?.id || '',
       }),
-    [modeCounts.all, modeCounts.online, modeCounts.offline, selectedWorkspace?.id, activeWorkspaceId]
+    [modeCounts.all, modeCounts.online, modeCounts.offline, selectedWorkspace?.id]
   );
 
   useEffect(() => {
@@ -549,7 +553,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({
         {refreshFeedback && (
           <div
             role="status"
-            className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800"
+            className={`mt-3 rounded-lg border px-3 py-2 text-xs font-semibold ${
+              refreshErrorState
+                ? 'border-red-200 bg-red-50 text-red-700'
+                : 'border-blue-200 bg-blue-50 text-blue-800'
+            }`}
           >
             {refreshFeedback}
           </div>
@@ -710,6 +718,96 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             </p>
           )}
         </section>
+
+        {/* APK-ONLY: Online Member Email Sign-In when an Online campus is selected (Students / Teachers / Staff ONLY — blocks Directors) */}
+        {!isDesktopDirectorMode &&
+          selectedWorkspace &&
+          (selectedWorkspace.accountMode === 'online' || selectedWorkspace.hasOnlineAccount) && (
+            <section
+              className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5"
+              aria-label="Online Campus Member Sign In"
+              data-testid="apk-online-member-login"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-950">
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5 text-emerald-700" />
+                  Online Portal Sign In (Invited Email · {selectedWorkspace.academyName})
+                </span>
+                {fb.firebaseUser && (
+                  <button
+                    type="button"
+                    onClick={() => void fb.signOutCloud()}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Sign Out
+                  </button>
+                )}
+              </div>
+              {fb.firebaseUser &&
+              fb.emailVerified &&
+              (fb.cloudMember?.role === 'director' || fb.cloudMember?.role === 'admin') ? (
+                <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  Director accounts must sign in using the Desktop Software. Tap <strong>Sign Out</strong> and use a Student, Teacher, or Staff email.
+                </div>
+              ) : null}
+              {cloudError && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-700">
+                  {cloudError}
+                </div>
+              )}
+              {cloudInfo && (
+                <div role="status" className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
+                  {cloudInfo}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCloudError('');
+                  setCloudInfo('');
+                  if (!cloudEmail.trim() || !cloudPassword) {
+                    setCloudError('Enter your invited Student, Teacher, or Staff email and password.');
+                    return;
+                  }
+                  setCloudBusy(true);
+                  try {
+                    await fb.signInWithEmail(cloudEmail, cloudPassword);
+                    setCloudInfo('Signed in! Loading your online campus portal...');
+                  } catch (err) {
+                    setCloudError(err instanceof Error ? err.message : 'Email sign-in failed.');
+                  } finally {
+                    setCloudBusy(false);
+                  }
+                }}
+                className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+              >
+                <input
+                  type="email"
+                  value={cloudEmail}
+                  onChange={(e) => setCloudEmail(e.target.value)}
+                  placeholder="Invited email"
+                  autoComplete="email"
+                  className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                />
+                <input
+                  type="password"
+                  value={cloudPassword}
+                  onChange={(e) => setCloudPassword(e.target.value)}
+                  placeholder="Password"
+                  autoComplete="current-password"
+                  className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={cloudBusy}
+                  className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {cloudBusy ? 'Signing in...' : 'Sign In Online'}
+                </button>
+              </form>
+            </section>
+          )}
 
         {/* Desktop-ONLY: Director Email & Google Cloud Sign-In */}
         {isDesktopDirectorMode && (

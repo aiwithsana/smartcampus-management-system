@@ -699,10 +699,29 @@ export default function App() {
   const isCloudSession = Boolean(
     fb.firebaseUser && fb.emailVerified && fb.cloudMember && fb.cloudMember.active && fb.cloudSchoolId
   );
-  const cloudUserAccount = useMemo(
-    () => (isCloudSession && fb.cloudMember ? memberToUserAccount(fb.cloudMember) : null),
-    [isCloudSession, fb.cloudMember]
-  );
+  const loginPlatformModeForSession = resolveLoginPlatformMode({
+    isDesktopApp,
+    search: typeof window !== 'undefined' ? window.location.search : '',
+  });
+  const cloudUserAccount = useMemo(() => {
+    if (!isCloudSession || !fb.cloudMember) return null;
+    const acc = memberToUserAccount(fb.cloudMember);
+    // Keep APK strictly Student/Teacher/Staff and Desktop strictly Director/Admin
+    if (
+      loginPlatformModeForSession === 'mobile-member' &&
+      (acc.role === 'director' || acc.role === 'admin')
+    ) {
+      return null;
+    }
+    if (
+      loginPlatformModeForSession === 'desktop-director' &&
+      acc.role !== 'director' &&
+      acc.role !== 'admin'
+    ) {
+      return null;
+    }
+    return acc;
+  }, [isCloudSession, fb.cloudMember, loginPlatformModeForSession]);
 
   // Brute-force lockout protection
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -1079,7 +1098,17 @@ export default function App() {
 
   const handleSelectWorkspace = useCallback((wsId: string) => {
     const target = workspacesRef.current[wsId];
-    if (!target) return;
+    if (!target) {
+      // Allow selecting cloud-only Online Directors in the APK without wiping local workspaces
+      const isKnownRemote = onlineDirectory.some(
+        (entry) => entry.id === wsId || entry.cloudSchoolId === wsId
+      );
+      if (isKnownRemote) {
+        activeWorkspaceIdRef.current = wsId;
+        setActiveWorkspaceId(wsId);
+      }
+      return;
+    }
     activeWorkspaceIdRef.current = wsId;
     latestDbRef.current = target;
     setActiveWorkspaceId(wsId);
@@ -1093,7 +1122,7 @@ export default function App() {
     );
     setActiveEducationLevel(nextLevel);
     saveEduLevelForWs(wsId, nextLevel);
-  }, []);
+  }, [onlineDirectory]);
 
   const refreshGovernanceAndUpdates = useCallback(
     async (wsIdOverride?: string) => {
@@ -2356,6 +2385,22 @@ export default function App() {
       await pullSharedDbOnce(true);
     }
 
+    // If the user explicitly selected a cloud-only Online Director (not stored locally on this phone),
+    // do NOT fall back to checking a different offline campus or firing a wrong-password lockout.
+    const isSelectedRemoteOnlineOnly = Boolean(
+      requestedWorkspaceId &&
+        !workspacesRef.current[requestedWorkspaceId] &&
+        onlineDirectory.some(
+          (entry) => entry.id === requestedWorkspaceId || entry.cloudSchoolId === requestedWorkspaceId
+        )
+    );
+    if (isSelectedRemoteOnlineOnly) {
+      const remoteEntry = onlineDirectory.find(
+        (entry) => entry.id === requestedWorkspaceId || entry.cloudSchoolId === requestedWorkspaceId
+      );
+      return `For "${remoteEntry?.academyName || 'this online campus'}", use your invited email sign-in below (Student, Teacher, or Staff) or sync the campus over local Wi-Fi/LAN first.`;
+    }
+
     const findAccountAcrossWorkspaces = (preferredWsId?: string) => {
       const targetWs = preferredWsId || activeWorkspaceIdRef.current;
       let resolvedId = targetWs;
@@ -2379,7 +2424,6 @@ export default function App() {
 
     let { resolvedId: resolvedWsId, matchedDb: targetDb, user: found } =
       findAccountAcrossWorkspaces(requestedWorkspaceId);
-
     // Fallback refresh if account wasn't matched locally
     if (!found || !verifyUserCredentials(found, password)) {
       const pulled = await pullSharedDbOnce(true);
